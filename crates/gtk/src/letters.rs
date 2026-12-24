@@ -171,7 +171,7 @@ impl Page {
         // Names are not markup. Set this before the title.
         row.set_use_markup(false);
         row.set_title(&letter.broker);
-        row.set_subtitle(&letter.to);
+        row.set_subtitle(&format!("{} to {}", letter.kind(), letter.to));
         row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
         row.set_activatable(true);
         row.connect_activated(glib::clone!(

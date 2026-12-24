@@ -60,13 +60,13 @@ pub fn present(parent: &adw::ActionRow, page: &Rc<Page>, letter: &Letter) {
         page,
         #[weak]
         dialog,
-        #[strong(rename_to = reference)]
-        letter.reference,
+        #[strong]
+        letter,
         move |button| {
             button.set_sensitive(false);
-            let reference = reference.clone();
+            let letter = letter.clone();
             glib::spawn_future_local(async move {
-                mark_sent(&page, reference).await;
+                mark_sent(&page, letter).await;
                 dialog.close();
             });
         }
@@ -121,8 +121,8 @@ async fn open_mail(button: &gtk::Button, page: &Page, letter: Letter) {
     }
 }
 
-async fn mark_sent(page: &Rc<Page>, reference: String) {
-    match page.context.run(move |b| b.mark_sent(&reference)).await {
+async fn mark_sent(page: &Rc<Page>, letter: Letter) {
+    match page.context.run(move |b| b.mark_sent(&letter)).await {
         Ok(()) => page.context.toast("Marked as sent"),
         Err(error) => return page.context.show_error(&error),
     }

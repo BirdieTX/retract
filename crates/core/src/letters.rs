@@ -1,16 +1,39 @@
-//! The first letter to a broker.
+//! A letter to a broker.
 
 /// A letter that is written but not sent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Letter {
     /// The name of the request, for example "req-1a2b3c4d".
     pub reference: String,
+    /// `None` for the first letter. Later mail has a label, for example
+    /// "reminder".
+    pub label: Option<String>,
     /// The name of the broker.
     pub broker: String,
     /// The email address of the broker.
     pub to: String,
     pub subject: String,
     pub body: String,
+}
+
+impl Letter {
+    /// The name that the tool needs to mark this letter as sent.
+    pub fn mark(&self) -> String {
+        match &self.label {
+            Some(label) => format!("{}:{label}", self.reference),
+            None => self.reference.clone(),
+        }
+    }
+
+    /// What this letter is, in words for the user.
+    pub fn kind(&self) -> &'static str {
+        match self.label.as_deref() {
+            None => "Request",
+            Some("reminder") => "Reminder",
+            Some("final-notice") => "Final notice",
+            Some(_) => "Answer",
+        }
+    }
 }
 
 /// A link that opens a new mail with the address and the subject.

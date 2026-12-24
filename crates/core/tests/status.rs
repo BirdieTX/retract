@@ -128,11 +128,113 @@ fn writes_letters_and_marks_one_as_sent() {
             assert!(!link.contains(&letter.to));
         }
 
-        backend.mark_sent(&letters[0].reference).unwrap();
+        backend.mark_sent(&letters[0]).unwrap();
         assert_eq!(backend.unsent_letters().unwrap(), letters[1..]);
         assert_eq!(backend.status().unwrap().requests, 3);
         // The next letters go to different brokers.
         assert_eq!(backend.write_letters(2).unwrap(), 2);
         assert_eq!(backend.unsent_letters().unwrap().len(), 4);
+    });
+}
+
+/// Sets up a user with `count` letters.
+fn write_some(backend: &mut Backend, count: u32) {
+    let details = Details {
+        name: "Zoë Tester".into(),
+        email: "me@example.com".into(),
+        place: "texas".into(),
+        ..Details::default()
+    };
+    backend.save_details(&details).unwrap();
+    backend.download_brokers().unwrap();
+    backend.write_letters(count).unwrap();
+}
+
+#[test]
+#[ignore = "needs the back end: run scripts/get-backend.sh first"]
+fn undo_puts_the_file_back_exactly() {
+    let data_dir = env::temp_dir().join(format!("retract-undo-{}", std::process::id()));
+    let mut backend = Backend::start(Mode::Test {
+        data_dir: data_dir.clone(),
+    })
+    .unwrap();
+    write_some(&mut backend, 3);
+    let file = data_dir.join("state.json");
+    let before = fs::read(&file).unwrap();
+
+    let letter = backend.unsent_letters().unwrap().remove(1);
+    backend.mark_sent(&letter).unwrap();
+    assert_ne!(fs::read(&file).unwrap(), before);
+    backend.undo_sent(&letter.reference).unwrap();
+
+    // Compare all bytes. This shows that Rust and Python write the file in the
+    // same way and that nothing else changed. `assert!` does not print them.
+    assert!(fs::read(&file).unwrap() == before);
+    // Python can still read the file and use it.
+    assert_eq!(backend.status().unwrap().requests, 3);
+    assert!(backend.sent_requests().unwrap().is_empty());
+    backend.mark_sent(&letter).unwrap();
+
+    drop(backend);
+    fs::remove_dir_all(data_dir).unwrap();
+}
+
+#[test]
+#[ignore = "needs the back end: run scripts/get-backend.sh first"]
+fn removes_a_request() {
+    with_backend("remove", |backend| {
+        write_some(backend, 2);
+        let letter = backend.unsent_letters().unwrap().remove(0);
+        backend.mark_sent(&letter).unwrap();
+        backend.remove_request(&letter.reference).unwrap();
+        assert!(backend.sent_requests().unwrap().is_empty());
+        assert_eq!(backend.status().unwrap().requests, 1);
+        // The broker is new again.
+        backend.write_letters(1).unwrap();
+        let letters = backend.unsent_letters().unwrap();
+        assert!(letters.iter().any(|l| l.broker == letter.broker));
+    });
+}
+
+#[test]
+#[ignore = "needs the back end: run scripts/get-backend.sh first"]
+fn reads_replies() {
+    with_backend("replies", |backend| {
+        write_some(backend, 3);
+        let letters = backend.unsent_letters().unwrap();
+        for letter in &letters {
+            backend.mark_sent(letter).unwrap();
+        }
+        let request = |backend: &Backend, reference: &str| {
+            let all = backend.sent_requests().unwrap();
+            all.into_iter().find(|r| r.reference == reference).unwrap()
+        };
+
+        let reference = &letters[0].reference;
+        let text = "We have deleted all of your personal information.";
+        let reply = backend.read_reply(reference, text).unwrap();
+        assert_eq!(reply.kind, "done");
+        assert!(!reply.has_answer());
+        assert_eq!(request(backend, reference).state, "done");
+        assert!(backend.undo_sent(reference).is_err());
+
+        let reference = &letters[1].reference;
+        let text = "Please send a copy of your passport to verify your identity.";
+        let reply = backend.read_reply(reference, text).unwrap();
+        assert!(reply.has_answer());
+        // The answer is a letter that waits, and we can mark it as sent.
+        let waiting = backend.unsent_letters().unwrap();
+        assert_eq!(waiting.len(), 1);
+        assert_eq!(waiting[0].kind(), "Answer");
+        let text = |backend: &Backend| request(backend, reference).state_text().to_string();
+        assert_eq!(text(backend), "Your answer is not sent yet");
+        backend.mark_sent(&waiting[0]).unwrap();
+        assert_eq!(text(backend), "You answered their reply");
+        assert!(backend.unsent_letters().unwrap().is_empty());
+
+        // Nobody is late on the first day.
+        let check = backend.check_late().unwrap();
+        assert_eq!(check.new_reminders(), 0);
+        assert!(check.complaints.is_empty());
     });
 }

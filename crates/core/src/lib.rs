@@ -6,7 +6,8 @@
 //!
 //! * [`backend`] starts and stops the process.
 //! * [`rpc`] sends one JSON message and reads one JSON answer.
-//! * [`status`], [`details`], [`brokers`] and [`letters`] have the data types.
+//! * [`status`], [`details`], [`brokers`], [`letters`] and [`requests`] have
+//!   the data types.
 //! * [`places`] lists the places that the user can select.
 //! * [`error`] lists everything that can go wrong.
 
@@ -14,8 +15,10 @@ pub mod backend;
 pub mod brokers;
 pub mod details;
 pub mod error;
+mod file;
 pub mod letters;
 pub mod places;
+pub mod requests;
 pub mod rpc;
 mod state;
 pub mod status;
@@ -25,6 +28,7 @@ pub use brokers::{Broker, Download, SearchResult};
 pub use details::Details;
 pub use error::{Error, Result};
 pub use letters::Letter;
+pub use requests::{Complaint, LateCheck, Reply, Request};
 pub use status::Status;
 
 /// The application ID. The Qt frontend will add `.Qt`.

@@ -6,7 +6,7 @@ use gtk::{gio, glib};
 use retract_core::{Backend, Details, Error, Mode, Result, Status};
 
 use crate::context::Context;
-use crate::{brokers, details, letters};
+use crate::{brokers, details, letters, sent};
 
 /// Shows the window. A second start of the app shows the first window.
 pub fn present(app: &adw::Application) {
@@ -17,7 +17,7 @@ pub fn present(app: &adw::Application) {
     let window = adw::ApplicationWindow::builder()
         .application(app)
         .title("Retract")
-        .default_width(640)
+        .default_width(720)
         .default_height(700)
         .build();
     start_backend(&window);
@@ -122,6 +122,12 @@ fn show_pages(window: &adw::ApplicationWindow, start: Start) {
         Some("letters"),
         "Letters",
         "mail-unread-symbolic",
+    );
+    pages.add_titled_with_icon(
+        &sent::page(&context),
+        Some("sent"),
+        "Sent",
+        "mail-send-symbolic",
     );
     // A user who is set up does not need the form first.
     if start.status.is_set_up() {

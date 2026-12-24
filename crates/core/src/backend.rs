@@ -11,10 +11,12 @@ use serde_json::{Value, json};
 use crate::brokers::{Download, SearchResult};
 use crate::details::Details;
 use crate::error::{Error, Result};
-use crate::letters::{self, Letter};
+use crate::letters::Letter;
+use crate::requests::{LateCheck, Reply, Request};
 use crate::rpc::Client;
-use crate::state::StateFile;
+use crate::state::{self, StateFile};
 use crate::status::Status;
+use crate::{file, letters};
 
 /// The folder that contains the Python package. When this variable is not
 /// set, we use the `fuck-data-brokers` command from the system.
@@ -46,7 +48,7 @@ impl Mode {
         })
     }
 
-    /// The file where the tool keeps its records. We only read it.
+    /// The file where the tool keeps its records.
     fn state_file(&self) -> Result<PathBuf> {
         let folder = match self {
             Mode::Test { data_dir } => data_dir.clone(),
@@ -154,9 +156,47 @@ impl Backend {
 
     /// Records that the user sent this letter. The time that the broker has
     /// to answer starts now.
-    pub fn mark_sent(&mut self, reference: &str) -> Result<()> {
-        self.call("fdb_mark_sent", json!({ "refs": reference }))?;
+    pub fn mark_sent(&mut self, letter: &Letter) -> Result<()> {
+        self.call("fdb_mark_sent", json!({ "refs": letter.mark() }))?;
         Ok(())
+    }
+
+    /// The requests that were sent, with the newest first.
+    pub fn sent_requests(&self) -> Result<Vec<Request>> {
+        Ok(self.read_state()?.sent_requests())
+    }
+
+    /// Records that the user did not send this letter after all.
+    ///
+    /// The tool cannot do this, so we change its file. `&mut self` makes sure
+    /// that our own Python process does not work at the same time.
+    pub fn undo_sent(&mut self, reference: &str) -> Result<()> {
+        file::edit(&self.mode.state_file()?, |state| {
+            state::undo_sent(state, reference)
+        })
+    }
+
+    /// Deletes the record of a request. The broker is then the same as one
+    /// that never got a letter, so `write_letters` can write to it again.
+    pub fn remove_request(&mut self, reference: &str) -> Result<()> {
+        file::edit(&self.mode.state_file()?, |state| {
+            state::remove_request(state, reference)
+        })
+    }
+
+    /// Reads the reply of a broker, records it, and writes an answer if one is
+    /// necessary. All of this occurs on this computer.
+    pub fn read_reply(&mut self, reference: &str, text: &str) -> Result<Reply> {
+        let arguments = json!({ "ref": reference, "text": text });
+        let answer = self.call("fdb_read_reply", arguments)?;
+        Ok(serde_json::from_value(answer)?)
+    }
+
+    /// Writes a reminder for each broker that is late, and lists the brokers
+    /// that the user can report. This sends nothing.
+    pub fn check_late(&mut self) -> Result<LateCheck> {
+        let answer = self.call("fdb_chase", json!({}))?;
+        Ok(serde_json::from_value(answer)?)
     }
 
     /// A link that opens this letter in the mail app of the user.
