@@ -11,7 +11,7 @@ jobs:
     container: registry.fedoraproject.org/fedora:latest
     steps:
       - name: Install dependencies
-        run: dnf install -y git-core cargo clippy rustfmt python3-pip
+        run: dnf install -y git-core cargo clippy rustfmt python3-pip gtk4-devel libadwaita-devel
       - uses: actions/checkout@v4
       - run: scripts/get-backend.sh
       - run: cargo fmt --check

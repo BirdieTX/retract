@@ -1,12 +1,15 @@
 //! Starts the Python tool, sends it requests, and stops it.
 
 use std::env;
-use std::io::BufReader;
+use std::fs;
+use std::io::{self, BufReader};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use serde_json::{Value, json};
 
+use crate::brokers::{Download, SearchResult};
+use crate::details::{Details, StateFile};
 use crate::error::{Error, Result};
 use crate::rpc::Client;
 use crate::status::Status;
@@ -40,6 +43,20 @@ impl Mode {
             data_dir: base.join("retract").join("test-data"),
         })
     }
+
+    /// The file where the tool keeps its records. We only read it.
+    fn state_file(&self) -> Result<PathBuf> {
+        let folder = match self {
+            Mode::Test { data_dir } => data_dir.clone(),
+            Mode::Real => match env::var_os("FDB_HOME") {
+                Some(folder) => PathBuf::from(folder),
+                None => env::home_dir()
+                    .ok_or(Error::NoDataFolder)?
+                    .join(".fuck_data_brokers"),
+            },
+        };
+        Ok(folder.join("state.json"))
+    }
 }
 
 /// A running Python tool. When this value goes out of scope, the tool stops.
@@ -52,7 +69,7 @@ pub struct Backend {
 
 impl Backend {
     pub fn start(mode: Mode) -> Result<Self> {
-        let mut command = command();
+        let mut command = command()?;
         apply_mode(&mut command, &mode);
 
         let mut child = command
@@ -85,6 +102,39 @@ impl Backend {
         Ok(serde_json::from_value(answer)?)
     }
 
+    /// The saved details of the user, or `None` before the first setup.
+    /// The tool has no request for this, so we read its file.
+    pub fn details(&self) -> Result<Option<Details>> {
+        match fs::read_to_string(self.mode.state_file()?) {
+            Ok(text) => {
+                let state: StateFile = serde_json::from_str(&text)?;
+                Ok(state.profile)
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// Saves the details. The tool checks them and can refuse them.
+    pub fn save_details(&mut self, details: &Details) -> Result<()> {
+        self.call("fdb_setup", details.to_arguments())?;
+        Ok(())
+    }
+
+    /// Downloads the broker list. This can take a minute, so do not call it
+    /// from the thread that draws the window.
+    pub fn download_brokers(&mut self) -> Result<Download> {
+        let answer = self.call("fdb_import_brokers", json!({}))?;
+        Ok(serde_json::from_value(answer)?)
+    }
+
+    /// Finds brokers by name. An empty text finds all of them, but the tool
+    /// sends no more than 50 at a time.
+    pub fn find_brokers(&mut self, text: &str) -> Result<SearchResult> {
+        let answer = self.call("fdb_find_brokers", json!({ "text": text }))?;
+        Ok(serde_json::from_value(answer)?)
+    }
+
     /// Every request goes through this function. It is private, so a
     /// frontend cannot go around the test mode check.
     fn call(&mut self, tool: &str, arguments: Value) -> Result<Value> {
@@ -109,9 +159,16 @@ impl Drop for Backend {
 }
 
 /// The command that starts the tool, before we add the arguments.
-fn command() -> Command {
-    let mut command = match env::var_os(BACKEND_DIR) {
+fn command() -> Result<Command> {
+    let mut command = match env::var_os(BACKEND_DIR).map(PathBuf::from) {
         Some(dir) => {
+            // Python would only say "No module named ...", so check first.
+            if !dir.join("fuck_data_brokers").is_dir() {
+                return Err(Error::Start {
+                    program: dir.display().to_string(),
+                    source: io::ErrorKind::NotFound.into(),
+                });
+            }
             let mut python = Command::new(if cfg!(windows) { "python" } else { "python3" });
             python
                 .args(["-m", "fuck_data_brokers"])
@@ -124,7 +181,7 @@ fn command() -> Command {
     };
     // Windows can use an older text encoding for pipes. We always send UTF-8.
     command.env("PYTHONUTF8", "1");
-    command
+    Ok(command)
 }
 
 fn apply_mode(command: &mut Command, mode: &Mode) {

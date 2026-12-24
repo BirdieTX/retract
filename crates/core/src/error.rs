@@ -27,11 +27,28 @@ pub enum Error {
 /// A shorter name for the results in this library.
 pub type Result<T> = std::result::Result<T, Error>;
 
+impl Error {
+    /// True when the Python process is gone. Then the only way to continue is
+    /// to start it again.
+    pub fn is_disconnected(&self) -> bool {
+        matches!(self, Error::Start { .. } | Error::Io(_) | Error::Stopped)
+    }
+}
+
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::Start { program, source } => {
-                write!(f, "Cannot start the back end ({program}): {source}")
+                write!(f, "Cannot start the back end ({program}): {source}")?;
+                if source.kind() == io::ErrorKind::NotFound {
+                    write!(
+                        f,
+                        "\n\nThe back end is not installed, or Retract cannot find it. \
+                         If you build Retract yourself, run scripts/get-backend.sh, make \
+                         sure that .cargo/config.toml exists, and start it with cargo run."
+                    )?;
+                }
+                Ok(())
             }
             Error::Io(source) => write!(f, "Lost contact with the back end: {source}"),
             Error::Stopped => write!(f, "The back end stopped before it answered."),
