@@ -6,7 +6,7 @@ use gtk::{gio, glib};
 use retract_core::{Backend, Details, Error, Mode, Result, Status};
 
 use crate::context::Context;
-use crate::{brokers, details};
+use crate::{brokers, details, letters};
 
 /// Shows the window. A second start of the app shows the first window.
 pub fn present(app: &adw::Application) {
@@ -50,7 +50,7 @@ struct Start {
 
 /// Starts Python and reads the first data. This runs on a different thread.
 fn open() -> Result<Start> {
-    // The window uses test mode only, until the app can send letters.
+    // The window uses test mode only for now.
     let mut backend = Backend::start(Mode::test()?)?;
     let status = backend.status()?;
     let details = backend.details()?;
@@ -117,6 +117,12 @@ fn show_pages(window: &adw::ApplicationWindow, start: Start) {
         "Brokers",
         "system-search-symbolic",
     );
+    pages.add_titled_with_icon(
+        &letters::page(&context),
+        Some("letters"),
+        "Letters",
+        "mail-unread-symbolic",
+    );
     // A user who is set up does not need the form first.
     if start.status.is_set_up() {
         pages.set_visible_child_name("brokers");
@@ -128,7 +134,7 @@ fn show_pages(window: &adw::ApplicationWindow, start: Start) {
         .build();
     let header = adw::HeaderBar::builder().title_widget(&switcher).build();
     let banner = adw::Banner::builder()
-        .title("Test mode: Retract uses separate data and cannot send mail")
+        .title("Test mode: separate data, and letters go only to you")
         .revealed(true)
         .build();
 

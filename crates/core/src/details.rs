@@ -21,12 +21,6 @@ pub struct Details {
     pub reply_only: bool,
 }
 
-/// The part of `state.json` that we read.
-#[derive(Deserialize)]
-pub(crate) struct StateFile {
-    pub profile: Option<Details>,
-}
-
 impl Details {
     /// The tool takes text only, so `true` becomes "yes".
     pub(crate) fn to_arguments(&self) -> Value {

@@ -9,9 +9,11 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use serde_json::{Value, json};
 
 use crate::brokers::{Download, SearchResult};
-use crate::details::{Details, StateFile};
+use crate::details::Details;
 use crate::error::{Error, Result};
+use crate::letters::{self, Letter};
 use crate::rpc::Client;
+use crate::state::StateFile;
 use crate::status::Status;
 
 /// The folder that contains the Python package. When this variable is not
@@ -102,17 +104,18 @@ impl Backend {
         Ok(serde_json::from_value(answer)?)
     }
 
-    /// The saved details of the user, or `None` before the first setup.
-    /// The tool has no request for this, so we read its file.
-    pub fn details(&self) -> Result<Option<Details>> {
+    /// Reads the records of the tool. Before the first request there are none.
+    fn read_state(&self) -> Result<StateFile> {
         match fs::read_to_string(self.mode.state_file()?) {
-            Ok(text) => {
-                let state: StateFile = serde_json::from_str(&text)?;
-                Ok(state.profile)
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Ok(text) => Ok(serde_json::from_str(&text)?),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(StateFile::default()),
             Err(error) => Err(error.into()),
         }
+    }
+
+    /// The saved details of the user, or `None` before the first setup.
+    pub fn details(&self) -> Result<Option<Details>> {
+        Ok(self.read_state()?.profile)
     }
 
     /// Saves the details. The tool checks them and can refuse them.
@@ -133,6 +136,39 @@ impl Backend {
     pub fn find_brokers(&mut self, text: &str) -> Result<SearchResult> {
         let answer = self.call("fdb_find_brokers", json!({ "text": text }))?;
         Ok(serde_json::from_value(answer)?)
+    }
+
+    /// Writes up to `limit` letters to brokers that do not have one yet. Gives
+    /// the number of new letters. This sends nothing.
+    pub fn write_letters(&mut self, limit: u32) -> Result<u64> {
+        // The tool takes text only.
+        let arguments = json!({ "limit": limit.to_string() });
+        let answer = self.call("fdb_write_letters", arguments)?;
+        Ok(answer["written"].as_u64().unwrap_or(0))
+    }
+
+    /// The letters that are written but not sent.
+    pub fn unsent_letters(&self) -> Result<Vec<Letter>> {
+        Ok(self.read_state()?.unsent_letters())
+    }
+
+    /// Records that the user sent this letter. The time that the broker has
+    /// to answer starts now.
+    pub fn mark_sent(&mut self, reference: &str) -> Result<()> {
+        self.call("fdb_mark_sent", json!({ "refs": reference }))?;
+        Ok(())
+    }
+
+    /// A link that opens this letter in the mail app of the user.
+    ///
+    /// In test mode the mail is for the user, not for the broker. Then a click
+    /// on "Send" in the mail app cannot reach a real company.
+    pub fn mail_link(&self, letter: &Letter) -> Result<String> {
+        let to = match &self.mode {
+            Mode::Real => letter.to.clone(),
+            Mode::Test { .. } => self.details()?.unwrap_or_default().email,
+        };
+        Ok(letters::mail_link(&to, &letter.subject))
     }
 
     /// Every request goes through this function. It is private, so a

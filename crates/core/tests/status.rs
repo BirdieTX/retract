@@ -102,3 +102,37 @@ fn downloads_and_searches_the_broker_list() {
         );
     });
 }
+
+#[test]
+#[ignore = "needs the back end: run scripts/get-backend.sh first"]
+fn writes_letters_and_marks_one_as_sent() {
+    with_backend("letters", |backend| {
+        let details = Details {
+            name: "Zoë Tester".into(),
+            email: "me@example.com".into(),
+            place: "texas".into(),
+            ..Details::default()
+        };
+        backend.save_details(&details).unwrap();
+        backend.download_brokers().unwrap();
+        assert_eq!(backend.unsent_letters().unwrap(), []);
+
+        assert_eq!(backend.write_letters(3).unwrap(), 3);
+        let letters = backend.unsent_letters().unwrap();
+        assert_eq!(letters.len(), 3);
+        for letter in &letters {
+            assert!(letter.body.contains("Zoë Tester"));
+            // In test mode, the mail must never have the address of a broker.
+            let link = backend.mail_link(letter).unwrap();
+            assert!(link.starts_with("mailto:me@example.com?subject="));
+            assert!(!link.contains(&letter.to));
+        }
+
+        backend.mark_sent(&letters[0].reference).unwrap();
+        assert_eq!(backend.unsent_letters().unwrap(), letters[1..]);
+        assert_eq!(backend.status().unwrap().requests, 3);
+        // The next letters go to different brokers.
+        assert_eq!(backend.write_letters(2).unwrap(), 2);
+        assert_eq!(backend.unsent_letters().unwrap().len(), 4);
+    });
+}
