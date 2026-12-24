@@ -1,0 +1,4 @@
+# `cargo run` and `cargo test` set this variable. It tells the core library
+# to use the back end that scripts/get-backend.sh installed.
+[env]
+RETRACT_BACKEND_DIR = { value = "backend", relative = true }
