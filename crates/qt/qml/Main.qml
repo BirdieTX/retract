@@ -19,7 +19,8 @@ ApplicationWindow {
     Controller {
         id: app
         onMessage: (text, removed) => messageBar.show(text, removed)
-        onMailLinkReady: (link) => emailDialog.openLink(link)
+        onLetterOpened: (info) => emailDialog.show(JSON.parse(info))
+        onLetterSent: (error) => emailDialog.finish(error)
         onMailLoaded: mailDialog.show()
         onMailConnected: (error) => mailDialog.finish(error)
         onReplyRead: (ok, text) => {
@@ -75,16 +76,6 @@ ApplicationWindow {
                 onClicked: aboutDialog.open()
             }
         }
-        Label {
-            Layout.fillWidth: true
-            horizontalAlignment: Text.AlignHCenter
-            padding: 6
-            text: "Test mode: separate data, and emails go only to you"
-            wrapMode: Text.Wrap
-            // These colors come from the color scheme of the desktop.
-            color: palette.highlightedText
-            background: Rectangle { color: palette.highlight }
-        }
         StackLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -94,7 +85,7 @@ ApplicationWindow {
             BrokersPage { controller: app }
             EmailsPage {
                 controller: app
-                onOpened: (letter) => emailDialog.show(letter)
+                onOpened: (letter) => app.openLetter(letter.mark)
             }
             SentPage {
                 controller: app

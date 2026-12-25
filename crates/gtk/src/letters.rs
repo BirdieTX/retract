@@ -51,7 +51,7 @@ pub fn page(context: &Context) -> gtk::Stack {
     stack.add_named(&gtk::Box::default(), Some("start"));
     stack.add_named(
         &message(
-            "avatar-default-symbolic",
+            "retract-person-symbolic",
             "Enter your details first",
             "An email needs your name, your email address, and the place where you live.",
         ),
@@ -99,7 +99,7 @@ fn letters_view(page: &Rc<Page>) -> adw::PreferencesPage {
     let new = adw::PreferencesGroup::builder()
         .title("New emails")
         .description(
-            "Retract writes to the next brokers on the list. It does not send the emails. \
+            "Retract writes to the next brokers on the list. It does not send them yet. \
              Some companies possibly do not have your data yet, and an email gives them \
              your name and email address.",
         )

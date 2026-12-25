@@ -11,10 +11,6 @@ rust-version.workspace = true
 name = "retract_core"
 path = "src/lib.rs"
 
-[[bin]]
-name = "retract-status"
-path = "src/bin/status.rs"
-
 [dependencies]
 keyring.workspace = true
 serde.workspace = true

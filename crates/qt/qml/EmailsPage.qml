@@ -42,7 +42,7 @@ Item {
                 anchors.fill: parent
                 Label {
                     Layout.fillWidth: true
-                    text: "Retract writes to the next brokers on the list. It does not send the emails. "
+                    text: "Retract writes to the next brokers on the list. It does not send them yet. "
                           + "Some companies possibly do not have your data yet, and an email gives them "
                           + "your name and email address."
                     wrapMode: Text.Wrap

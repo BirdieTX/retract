@@ -115,7 +115,7 @@ Dialog {
                     ActionRow {
                         title: "I did not send this email"
                         subtitle: dialog.request.canUndo ? "Moves the email back to the Emails page"
-                                  : "Not possible: there is a reply or a later email"
+                                  : "Not possible: Retract sent it, or there is a reply or a later email"
                         Button {
                             text: "Undo"
                             enabled: (dialog.request.canUndo ?? false) && !dialog.controller.busy

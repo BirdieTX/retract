@@ -56,6 +56,8 @@ struct RequestRecord {
     /// "form" when the broker takes requests only on its website.
     via: String,
     sent_at: i64,
+    /// The mail server accepted these mails. Empty if the user sent the letter.
+    sent_ids: Vec<String>,
     due_at: i64,
     their_ref: String,
     /// The kinds of answers that the user gave to the broker.
@@ -93,6 +95,8 @@ impl RequestRecord {
     fn can_undo(&self) -> bool {
         self.state == "sent"
             && self.via != "form"
+            // Retract sent it itself, so we know that it went out.
+            && self.sent_ids.is_empty()
             && self.answers.is_empty()
             && self.reminded.is_none()
             && !self.log.iter().any(|line| line.contains("  Reply: "))
@@ -215,7 +219,9 @@ pub(crate) fn undo_sent(state: &mut Value, reference: &str) -> Result<()> {
     let record: RequestRecord = serde_json::from_value(request.clone())?;
     if !record.can_undo() {
         return Err(Error::Refused(
-            "Retract cannot undo this. The broker answered, or there is a later email.".into(),
+            "Retract cannot undo this. Retract sent the email itself, the broker answered, or \
+             there is a later email."
+                .into(),
         ));
     }
     request["state"] = "draft".into();

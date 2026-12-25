@@ -200,7 +200,7 @@ fn correct_group(
         if request.can_undo {
             "Moves the email back to the Emails page"
         } else {
-            "Not possible: there is a reply or a later email"
+            "Not possible: Retract sent it, or there is a reply or a later email"
         },
     );
     undo_row.add_suffix(&undo);

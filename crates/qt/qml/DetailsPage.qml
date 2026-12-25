@@ -85,6 +85,28 @@ ScrollView {
             Layout.fillWidth: true
             Layout.leftMargin: 12
             Layout.rightMargin: 12
+            title: "Sending and replies (optional)"
+
+            RowLayout {
+                anchors.fill: parent
+                Label {
+                    Layout.fillWidth: true
+                    text: "Retract can send the emails and read the replies through your own mailbox. "
+                          + "Connect Gmail or a different provider. Save your details first."
+                    wrapMode: Text.Wrap
+                }
+                Button {
+                    text: "Email account…"
+                    enabled: !page.controller.busy
+                    onClicked: page.controller.loadMail()
+                }
+            }
+        }
+
+        GroupBox {
+            Layout.fillWidth: true
+            Layout.leftMargin: 12
+            Layout.rightMargin: 12
             title: "Location (optional)"
 
             ColumnLayout {

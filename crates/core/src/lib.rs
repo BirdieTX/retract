@@ -27,11 +27,11 @@ pub mod rpc;
 mod state;
 pub mod status;
 
-pub use backend::{Backend, Mode};
+pub use backend::Backend;
 pub use brokers::{Broker, Download, SearchResult};
 pub use details::Details;
 pub use error::{Error, Result};
-pub use letters::Letter;
+pub use letters::{Delivery, Letter, SendInfo};
 pub use mail::{MailInfo, Provider};
 pub use requests::{Complaint, FoundReply, LateCheck, Reply, Request};
 pub use status::Status;

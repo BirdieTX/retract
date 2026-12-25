@@ -15,3 +15,6 @@ path = "src/main.rs"
 retract-core.workspace = true
 adw = { version = "0.9", package = "libadwaita", features = ["v1_5"] }
 gtk = { version = "0.11", package = "gtk4", features = ["v4_12"] }
+
+[build-dependencies]
+glib-build-tools = "0.22"

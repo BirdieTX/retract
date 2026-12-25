@@ -52,7 +52,7 @@ Item {
 
             GridLayout {
                 Layout.margins: 12
-                columns: 3
+                columns: 2
 
                 Label {
                     Layout.fillWidth: true
@@ -61,7 +61,6 @@ Item {
                 }
                 Button {
                     Layout.fillWidth: true
-                    Layout.columnSpan: 2
                     text: "Check for late answers"
                     enabled: !page.controller.busy
                     onClicked: page.controller.checkLate()
@@ -72,14 +71,10 @@ Item {
                     wrapMode: Text.Wrap
                 }
                 Button {
+                    Layout.fillWidth: true
                     text: "Check for replies"
                     enabled: !page.controller.busy
                     onClicked: page.controller.checkReplies()
-                }
-                Button {
-                    text: "Email account…"
-                    enabled: !page.controller.busy
-                    onClicked: page.controller.loadMail()
                 }
             }
 

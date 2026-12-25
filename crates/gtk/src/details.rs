@@ -8,6 +8,7 @@ use retract_core::Details;
 use retract_core::places::PLACES;
 
 use crate::context::Context;
+use crate::{mail, sent};
 
 /// The widgets of the form.
 struct Form {
@@ -23,7 +24,7 @@ struct Form {
     saved: Details,
 }
 
-pub fn page(context: &Context, saved: Details) -> adw::PreferencesPage {
+pub fn page(context: &Context, saved: Details, sent_page: &Rc<sent::Page>) -> adw::PreferencesPage {
     // `Rc` lets each signal below own the same form.
     let form = Rc::new(Form::new(saved));
 
@@ -79,9 +80,34 @@ pub fn page(context: &Context, saved: Details) -> adw::PreferencesPage {
 
     let page = adw::PreferencesPage::new();
     page.add(&about_you);
+    page.add(&account_group(sent_page));
     page.add(&location);
     page.add(&actions);
     page
+}
+
+/// Opens the "Email account" dialog.
+fn account_group(sent_page: &Rc<sent::Page>) -> adw::PreferencesGroup {
+    let button = gtk::Button::builder()
+        .label("Set up…")
+        .valign(gtk::Align::Center)
+        .build();
+    button.connect_clicked(glib::clone!(
+        #[weak]
+        sent_page,
+        move |button| mail::present(button, &sent_page)
+    ));
+    let row = adw::ActionRow::builder()
+        .title("Email account")
+        .subtitle("Gmail or a different provider. Save your details first.")
+        .build();
+    row.add_suffix(&button);
+    let group = adw::PreferencesGroup::builder()
+        .title("Sending and replies (optional)")
+        .description("Retract can send the emails and read the replies through your own mailbox.")
+        .build();
+    group.add(&row);
+    group
 }
 
 async fn save(form: &Form, context: &Context) {

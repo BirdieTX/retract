@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gresources>
+  <!-- GTK looks for icons in this path by itself, because it agrees with the
+       application ID. -->
+  <gresource prefix="/io/github/birdietx/Retract/icons/scalable/actions">
+    <file preprocess="xml-stripblanks">retract-about-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">retract-mail-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">retract-person-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">retract-send-symbolic.svg</file>
+  </gresource>
+</gresources>

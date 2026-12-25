@@ -2,8 +2,8 @@
 
 use std::env;
 use std::fs;
-use std::io::{self, BufReader};
-use std::path::PathBuf;
+use std::io::{self, BufReader, Write};
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use serde_json::{Value, json};
@@ -11,50 +11,21 @@ use serde_json::{Value, json};
 use crate::brokers::{Download, SearchResult};
 use crate::details::Details;
 use crate::error::{Error, Result};
-use crate::letters::Letter;
+use crate::letters::{Delivery, Letter, SendInfo};
 use crate::mail::{MailAccount, MailInfo, Provider};
 use crate::requests::{FoundReply, LateCheck, Reply, Request};
 use crate::rpc::Client;
 use crate::state::{self, StateFile};
 use crate::status::Status;
-use crate::{bundle, file, letters};
+use crate::{bundle, file};
 
 /// A folder with a different copy of the Python package. Normally this variable
 /// is not set, and we use the copy that is inside our program. It is for
 /// developers, and for packages that must supply their own copy.
 const BACKEND_DIR: &str = "RETRACT_BACKEND_DIR";
 
-/// Which records the tool uses.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Mode {
-    /// Separate records in `data_dir`. Retract cannot send mail in this mode.
-    Test { data_dir: PathBuf },
-    /// The real records of the user.
-    Real,
-}
-
-impl Mode {
-    /// Test mode with the default folder.
-    pub fn test() -> Result<Self> {
-        Ok(Mode::Test {
-            data_dir: data_folder()?.join("test-data"),
-        })
-    }
-
-    /// The file where the tool keeps its records.
-    fn state_file(&self) -> Result<PathBuf> {
-        let folder = match self {
-            Mode::Test { data_dir } => data_dir.clone(),
-            Mode::Real => match env::var_os("FDB_HOME") {
-                Some(folder) => PathBuf::from(folder),
-                None => env::home_dir()
-                    .ok_or(Error::NoDataFolder)?
-                    .join(".fuck_data_brokers"),
-            },
-        };
-        Ok(folder.join("state.json"))
-    }
-}
+/// Sends one email. See the file for the reason.
+const SEND_ONE: &str = include_str!("send_one.py");
 
 /// The folder of Retract itself, for example `~/.local/share/retract`.
 fn data_folder() -> Result<PathBuf> {
@@ -74,22 +45,29 @@ pub struct Backend {
     child: Child,
     // `Option`, so that `drop` can take the client out and close its pipes.
     client: Option<Client<BufReader<ChildStdout>, ChildStdin>>,
-    mode: Mode,
+    /// The folder with the records and the drafts.
+    data_dir: PathBuf,
     /// The mail account that this Python process has. We get it from the
     /// password manager only when the user wants to use mail.
     account: Option<MailAccount>,
 }
 
 impl Backend {
-    pub fn start(mode: Mode) -> Result<Self> {
-        Self::start_with(mode, None)
+    /// Starts the tool with the records of the user.
+    pub fn open() -> Result<Self> {
+        Self::start(data_folder()?.join("data"))
     }
 
-    fn start_with(mode: Mode, account: Option<MailAccount>) -> Result<Self> {
-        let mut command = command()?;
-        apply_mode(&mut command, &mode);
+    /// Starts the tool with the records in `data_dir`.
+    pub fn start(data_dir: PathBuf) -> Result<Self> {
+        Self::start_with(data_dir, None)
+    }
+
+    fn start_with(data_dir: PathBuf, account: Option<MailAccount>) -> Result<Self> {
+        let mut command = python(&data_dir)?;
+        command.args(["-m", "fuck_data_brokers"]);
         if let Some(account) = &account {
-            apply_account(&mut command, &mode, account);
+            apply_account(&mut command, account);
         }
 
         let mut child = command
@@ -110,7 +88,7 @@ impl Backend {
         let mut backend = Backend {
             child,
             client: Some(Client::new(BufReader::new(stdout), stdin)),
-            mode,
+            data_dir,
             account,
         };
         backend.client().initialize()?;
@@ -121,8 +99,13 @@ impl Backend {
     /// password only from its environment, and that cannot change later.
     fn restart_with(&mut self, account: Option<MailAccount>) -> Result<()> {
         // The old value goes out of scope here, and `drop` stops the old Python.
-        *self = Self::start_with(self.mode.clone(), account)?;
+        *self = Self::start_with(self.data_dir.clone(), account)?;
         Ok(())
+    }
+
+    /// The file where the tool keeps its records.
+    fn state_file(&self) -> PathBuf {
+        self.data_dir.join("state.json")
     }
 
     /// Where things stand: the user, the brokers and the requests.
@@ -133,7 +116,7 @@ impl Backend {
 
     /// Reads the records of the tool. Before the first request there are none.
     fn read_state(&self) -> Result<StateFile> {
-        match fs::read_to_string(self.mode.state_file()?) {
+        match fs::read_to_string(self.state_file()) {
             Ok(text) => Ok(serde_json::from_str(&text)?),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(StateFile::default()),
             Err(error) => Err(error.into()),
@@ -202,15 +185,23 @@ impl Backend {
     /// Reads the replies of the brokers from the mailbox and records them. This
     /// does not change the mailbox, and it does not mark a mail as read.
     pub fn check_replies(&mut self) -> Result<Vec<FoundReply>> {
-        if self.account.is_none() {
-            match MailAccount::load(&self.email()?)? {
-                Some(account) => self.restart_with(Some(account))?,
-                None => {
-                    return Err(Error::Refused("Connect your email account first.".into()));
-                }
-            }
-        }
+        self.load_account()?;
         self.read_mailbox()
+    }
+
+    /// Gets the account from the password manager, if this did not occur yet.
+    fn load_account(&mut self) -> Result<MailAccount> {
+        if let Some(account) = &self.account {
+            return Ok(account.clone());
+        }
+        let account = MailAccount::load(&self.email()?)?.ok_or_else(|| {
+            Error::Refused(
+                "Connect your email account first. You can do this on the Your details page."
+                    .into(),
+            )
+        })?;
+        self.restart_with(Some(account.clone()))?;
+        Ok(account)
     }
 
     fn read_mailbox(&mut self) -> Result<Vec<FoundReply>> {
@@ -270,7 +261,7 @@ impl Backend {
     /// The tool cannot do this, so we change its file. `&mut self` makes sure
     /// that our own Python process does not work at the same time.
     pub fn undo_sent(&mut self, reference: &str) -> Result<()> {
-        file::edit(&self.mode.state_file()?, |state| {
+        file::edit(&self.state_file(), |state| {
             state::undo_sent(state, reference)
         })
     }
@@ -278,7 +269,7 @@ impl Backend {
     /// Moves a request to the removed ones. The broker gets no new letter and
     /// no reminder while the request is there.
     pub fn remove_request(&mut self, reference: &str) -> Result<()> {
-        file::edit(&self.mode.state_file()?, |state| {
+        file::edit(&self.state_file(), |state| {
             state::remove_request(state, reference)
         })
     }
@@ -290,7 +281,7 @@ impl Backend {
 
     /// Puts a removed request back.
     pub fn restore_request(&mut self, reference: &str) -> Result<()> {
-        file::edit(&self.mode.state_file()?, |state| {
+        file::edit(&self.state_file(), |state| {
             state::restore_request(state, reference)
         })
     }
@@ -298,7 +289,7 @@ impl Backend {
     /// Deletes a removed request. Nothing can bring it back, and the broker is
     /// then the same as one that never got a letter.
     pub fn delete_removed(&mut self, reference: &str) -> Result<()> {
-        file::edit(&self.mode.state_file()?, |state| {
+        file::edit(&self.state_file(), |state| {
             state::delete_removed(state, reference)
         })
     }
@@ -318,24 +309,25 @@ impl Backend {
         Ok(serde_json::from_value(answer)?)
     }
 
-    /// A link that opens this letter in the mail app of the user.
-    ///
-    /// In test mode the mail is for the user, not for the broker. Then a click
-    /// on "Send" in the mail app cannot reach a real company.
-    pub fn mail_link(&self, letter: &Letter) -> Result<String> {
-        let to = match &self.mode {
-            Mode::Real => letter.to.clone(),
-            Mode::Test { .. } => self.details()?.unwrap_or_default().email,
-        };
-        Ok(letters::mail_link(&to, &letter.subject))
+    /// What the user must know before a letter goes out.
+    pub fn send_info(&self) -> Result<SendInfo> {
+        let from = self.email()?;
+        Ok(SendInfo {
+            // If there is a problem with the password manager, the user can
+            // continue with an email app.
+            direct: matches!(MailAccount::load(&from), Ok(Some(_))),
+            from,
+        })
     }
 
-    /// Every request goes through this function. It is private, so a
-    /// frontend cannot go around the test mode check.
+    /// Sends one letter to the broker through the mail account of the user, and
+    /// records it. This cannot be undone, so ask the user first.
+    pub fn send(&mut self, letter: &Letter) -> Result<Delivery> {
+        let account = self.load_account()?;
+        send_one(&self.data_dir, &account, letter, SEND_ONE)
+    }
+
     fn call(&mut self, tool: &str, arguments: Value) -> Result<Value> {
-        if matches!(self.mode, Mode::Test { .. }) && sends_mail(tool, &arguments) {
-            return Err(Error::BlockedInTestMode(tool.to_string()));
-        }
         self.client().call_tool(tool, arguments)
     }
 
@@ -353,11 +345,75 @@ impl Drop for Backend {
     }
 }
 
-/// The command that starts the tool, before we add the arguments.
-fn command() -> Result<Command> {
+/// Runs `script` in a new Python process that sends one letter.
+fn send_one(
+    data_dir: &Path,
+    account: &MailAccount,
+    letter: &Letter,
+    script: &str,
+) -> Result<Delivery> {
+    let mut command = python(data_dir)?;
+    apply_account(&mut command, account);
+    let mut child = command
+        .args(["-c", script])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|source| Error::Start {
+            program: command.get_program().to_string_lossy().into_owned(),
+            source,
+        })?;
+
+    let wanted = json!({
+        "ref": letter.reference,
+        "label": letter.label.as_deref().unwrap_or("request"),
+        "to": letter.to,
+        "subject": letter.subject,
+        "body": letter.body,
+    });
+    // `stdin` goes out of scope at the end of this line. That closes the pipe,
+    // and Python knows that it has all the data.
+    let written = child
+        .stdin
+        .take()
+        .expect("stdin is piped")
+        .write_all(wanted.to_string().as_bytes());
+    let output = child.wait_with_output()?;
+    written?;
+
+    // The answer is the last line. The tool can print other text before it.
+    let text = String::from_utf8_lossy(&output.stdout);
+    let last = text.lines().last().ok_or_else(|| {
+        Error::Refused(
+            "The back end stopped while it sent the email. Look in the Sent folder of your \
+             email account before you try again."
+                .into(),
+        )
+    })?;
+    let answer: Value = serde_json::from_str(last)?;
+    if let Some(problem) = answer["error"].as_str() {
+        return Err(Error::Refused(problem.to_string()));
+    }
+    match answer["sent"][0].as_str() {
+        // The tool writes "req-1a2b3c4d (bounced: ... does not exist)".
+        Some(text) if text.contains("(bounced: ") => Ok(Delivery::NoSuchAddress),
+        Some(_) => Ok(Delivery::Sent),
+        None => Err(Error::Refused("The email was not sent.".into())),
+    }
+}
+
+/// The command that starts Python, before we add the arguments.
+fn python(data_dir: &Path) -> Result<Command> {
     let mut command = Command::new(if cfg!(windows) { "python" } else { "python3" });
+    // The tool reads mail passwords and settings from FDB_ variables. Retract
+    // has its own settings, so do not let the two mix.
+    for (name, _) in env::vars_os() {
+        if name.to_string_lossy().starts_with("FDB_") {
+            command.env_remove(name);
+        }
+    }
     command
-        .args(["-m", "fuck_data_brokers"])
+        .env("FDB_HOME", data_dir)
         .env("PYTHONPATH", package_folder()?)
         // Do not load Python files from the current folder.
         .env("PYTHONSAFEPATH", "1")
@@ -387,114 +443,112 @@ fn package_folder() -> Result<PathBuf> {
     })
 }
 
-fn apply_mode(command: &mut Command, mode: &Mode) {
-    if let Mode::Test { data_dir } = mode {
-        // The tool reads mail passwords and settings from FDB_ variables.
-        for (name, _) in env::vars_os() {
-            if name.to_string_lossy().starts_with("FDB_") {
-                command.env_remove(name);
-            }
-        }
-        command.env("FDB_HOME", data_dir);
-    }
-}
-
 /// Gives the mail account to the tool.
-fn apply_account(command: &mut Command, mode: &Mode, account: &MailAccount) {
+fn apply_account(command: &mut Command, account: &MailAccount) {
     command
         .env("FDB_IMAP_HOST", &account.imap)
-        .env("FDB_IMAP_PASS", &account.password);
-    match mode {
-        Mode::Real => command
-            .env("FDB_SMTP_HOST", &account.smtp)
-            .env("FDB_SMTP_PASS", &account.password),
-        // In test mode, the tool gets a server for sending that does not exist
-        // and a false password. `sends_mail` already blocks a send. This makes
-        // sure that a mistake there cannot send a mail to a broker.
-        Mode::Test { .. } => command
-            .env("FDB_SMTP_HOST", "127.0.0.1:1")
-            .env("FDB_SMTP_PASS", "not-available-in-test-mode"),
-    };
-}
-
-/// True for the requests that send mail.
-fn sends_mail(tool: &str, arguments: &Value) -> bool {
-    match tool {
-        "fdb_send" => true,
-        "fdb_optout_all" => arguments["action"] == "send",
-        _ => false,
-    }
+        .env("FDB_IMAP_PASS", &account.password)
+        .env("FDB_SMTP_HOST", &account.smtp)
+        .env("FDB_SMTP_PASS", &account.password);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn knows_which_requests_send_mail() {
-        assert!(sends_mail("fdb_send", &json!({})));
-        assert!(sends_mail("fdb_optout_all", &json!({ "action": "send" })));
-        assert!(!sends_mail(
-            "fdb_optout_all",
-            &json!({ "action": "preview" })
-        ));
-        assert!(!sends_mail("fdb_check_inbox", &json!({})));
-    }
+    /// Python code that runs before `SEND_ONE` in the test below. It replaces
+    /// the connection to the mail server, so nothing goes to the network.
+    const FALSE_SERVER: &str = r#"
+import os, smtplib
+class Server:
+    def __init__(self, host, port, **options): self.host = host
+    def __enter__(self): return self
+    def __exit__(self, *problem): pass
+    def starttls(self, context): pass
+    def login(self, user, password):
+        if password != 'good': raise smtplib.SMTPAuthenticationError(535, b'no')
+    def send_message(self, message):
+        with open(os.path.join(os.environ['FDB_HOME'], 'mails'), 'a') as mails:
+            mails.write(' '.join([self.host, message['From'], message['To']]) + '\n')
+        if message['To'] == os.environ.get('NO_SUCH'): return {message['To']: (550, b'unknown')}
+smtplib.SMTP = smtplib.SMTP_SSL = Server
+"#;
 
     #[test]
-    fn test_mode_never_has_the_real_sending_server() {
-        let account = MailAccount::new("me@gmail.com", "secret", "", "")
-            .ok()
-            .unwrap();
-        let values = |mode: &Mode| {
-            let mut command = Command::new("example");
-            apply_account(&mut command, mode, &account);
-            let get = |name: &str| {
-                let (_, value) = command.get_envs().find(|(n, _)| *n == name).unwrap();
-                value.unwrap().to_str().unwrap().to_string()
-            };
-            [
-                get("FDB_SMTP_HOST"),
-                get("FDB_SMTP_PASS"),
-                get("FDB_IMAP_PASS"),
-            ]
+    fn sends_only_the_letter_that_the_user_selected() {
+        let data_dir = env::temp_dir().join(format!("retract-one-{}", std::process::id()));
+        let mut backend = Backend::start(data_dir.clone()).unwrap();
+        let details = Details {
+            name: "Zoë Tester".into(),
+            email: "me@gmail.com".into(),
+            place: "texas".into(),
+            ..Details::default()
         };
-        let data_dir = PathBuf::from("/tmp/example");
-        let [host, password, reading] = values(&Mode::Test { data_dir });
-        assert_eq!(host, "127.0.0.1:1");
-        assert_ne!(password, "secret");
-        assert_eq!(reading, "secret");
-        let [host, password, _] = values(&Mode::Real);
-        assert_eq!(
-            (host.as_str(), password.as_str()),
-            ("smtp.gmail.com", "secret")
+        backend.save_details(&details).unwrap();
+        backend.download_brokers().unwrap();
+        backend.write_letters(4).unwrap();
+
+        // One letter is sent and has an answer that waits. So there are two
+        // kinds of letters: one answer and three first letters.
+        let first = backend.unsent_letters().unwrap().remove(0);
+        backend.mark_sent(&first).unwrap();
+        let text = "Please send a copy of your passport to verify your identity.";
+        backend.read_reply(&first.reference, text).unwrap();
+        let waiting = backend.unsent_letters().unwrap();
+        assert_eq!(waiting.len(), 4);
+        let is_answer = |letter: &&Letter| letter.label.is_some();
+        let answer = waiting.iter().find(is_answer).unwrap();
+        let new: Vec<&Letter> = waiting.iter().filter(|l| !is_answer(l)).collect();
+
+        let script = format!("{FALSE_SERVER}\n{SEND_ONE}");
+        let account = |password| {
+            MailAccount::new("me@gmail.com", password, "", "")
+                .ok()
+                .unwrap()
+        };
+        let send = |letter, password| send_one(&data_dir, &account(password), letter, &script);
+        let mails = || fs::read_to_string(data_dir.join("mails")).unwrap_or_default();
+
+        // A wrong password, or a letter that changed: nothing goes out.
+        let changed = Letter {
+            body: "different".into(),
+            ..new[1].clone()
+        };
+        assert!(matches!(send(new[1], "bad"), Err(Error::Refused(_))));
+        assert!(matches!(send(&changed, "good"), Err(Error::Refused(_))));
+        assert_eq!(mails(), "");
+        assert_eq!(backend.unsent_letters().unwrap(), waiting);
+
+        // The second letter goes out, and only that one.
+        assert_eq!(send(new[1], "good").unwrap(), Delivery::Sent);
+        let line = |letter: &Letter| format!("smtp.gmail.com me@gmail.com {}\n", letter.to);
+        assert_eq!(mails(), line(new[1]));
+        let left = backend.unsent_letters().unwrap();
+        assert_eq!(left.len(), 3);
+        assert!(!left.contains(new[1]));
+        // It did go out, so the user cannot say that it did not.
+        let sent = backend.sent_requests().unwrap();
+        let sent = sent.iter().find(|r| r.reference == new[1].reference);
+        assert!(!sent.unwrap().can_undo);
+        // A second click does not send it again.
+        assert!(send(new[1], "good").is_err());
+        assert_eq!(mails(), line(new[1]));
+
+        // The answer goes out alone too.
+        assert_eq!(send(answer, "good").unwrap(), Delivery::Sent);
+        assert_eq!(mails(), line(new[1]) + &line(answer));
+        assert_eq!(backend.unsent_letters().unwrap().len(), 2);
+
+        // The mail server says that the address does not exist.
+        let script = format!(
+            "import os; os.environ['NO_SUCH'] = '{}'\n{script}",
+            new[0].to
         );
-    }
+        let result = send_one(&data_dir, &account("good"), new[0], &script);
+        assert_eq!(result.unwrap(), Delivery::NoSuchAddress);
+        assert_eq!(backend.unsent_letters().unwrap().len(), 1);
 
-    #[test]
-    fn test_mode_uses_its_own_folder() {
-        let mut command = Command::new("example");
-        let data_dir = PathBuf::from("/tmp/example");
-        apply_mode(&mut command, &Mode::Test { data_dir });
-        let home = command.get_envs().find(|(name, _)| *name == "FDB_HOME");
-        assert_eq!(home.unwrap().1.unwrap(), "/tmp/example");
-    }
-
-    #[test]
-    fn real_mode_changes_nothing() {
-        let mut command = Command::new("example");
-        apply_mode(&mut command, &Mode::Real);
-        assert_eq!(command.get_envs().count(), 0);
-    }
-
-    #[test]
-    fn test_mode_stops_a_send() {
-        let data_dir = env::temp_dir().join(format!("retract-send-{}", std::process::id()));
-        let mode = Mode::Test {
-            data_dir: data_dir.clone(),
-        };
-        let result = Backend::start(mode).unwrap().call("fdb_send", json!({}));
-        assert!(matches!(result, Err(Error::BlockedInTestMode(_))));
-        let _ = std::fs::remove_dir_all(data_dir);
+        drop(backend);
+        fs::remove_dir_all(data_dir).unwrap();
     }
 }

@@ -19,9 +19,11 @@ mod sent;
 mod window;
 
 use adw::prelude::*;
-use gtk::glib;
+use gtk::{gio, glib};
 
 fn main() -> glib::ExitCode {
+    gio::resources_register_include!("icons.gresource").expect("the icons are in the program");
+
     let app = adw::Application::builder()
         .application_id(retract_core::APP_ID)
         .build();

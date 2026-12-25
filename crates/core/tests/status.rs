@@ -1,19 +1,16 @@
-//! Tests with the real Python tool that is inside Retract. They need Python 3.
+//! Tests with the Python tool that is inside Retract. They need Python 3.
 
 use std::env;
 use std::fs;
 
 use retract_core::places::PLACES;
-use retract_core::{Backend, Details, Error, Mode};
+use retract_core::{Backend, Details, Error};
 
 #[test]
 fn a_new_folder_is_empty_and_not_set_up() {
     let data_dir = env::temp_dir().join(format!("retract-status-{}", std::process::id()));
-    let mode = Mode::Test {
-        data_dir: data_dir.clone(),
-    };
 
-    let mut backend = Backend::start(mode).unwrap();
+    let mut backend = Backend::start(data_dir.clone()).unwrap();
     let status = backend.status().unwrap();
     assert!(!status.is_set_up());
     assert_eq!(status.requests, 0);
@@ -29,10 +26,7 @@ fn a_new_folder_is_empty_and_not_set_up() {
 /// the test.
 fn with_backend(name: &str, test: impl FnOnce(&mut Backend)) {
     let data_dir = env::temp_dir().join(format!("retract-{name}-{}", std::process::id()));
-    let mode = Mode::Test {
-        data_dir: data_dir.clone(),
-    };
-    test(&mut Backend::start(mode).unwrap());
+    test(&mut Backend::start(data_dir.clone()).unwrap());
     fs::remove_dir_all(data_dir).unwrap();
 }
 
@@ -116,10 +110,8 @@ fn writes_letters_and_marks_one_as_sent() {
         assert_eq!(letters.len(), 3);
         for letter in &letters {
             assert!(letter.body.contains("Zoë Tester"));
-            // In test mode, the mail must never have the address of a broker.
-            let link = backend.mail_link(letter).unwrap();
-            assert!(link.starts_with("mailto:me@example.com?subject="));
-            assert!(!link.contains(&letter.to));
+            let link = letter.mail_link();
+            assert!(link.starts_with(&format!("mailto:{}?subject=", letter.to)));
         }
 
         backend.mark_sent(&letters[0]).unwrap();
@@ -147,10 +139,7 @@ fn write_some(backend: &mut Backend, count: u32) {
 #[test]
 fn undo_puts_the_file_back_exactly() {
     let data_dir = env::temp_dir().join(format!("retract-undo-{}", std::process::id()));
-    let mut backend = Backend::start(Mode::Test {
-        data_dir: data_dir.clone(),
-    })
-    .unwrap();
+    let mut backend = Backend::start(data_dir.clone()).unwrap();
     write_some(&mut backend, 3);
     let file = data_dir.join("state.json");
     let before = fs::read(&file).unwrap();

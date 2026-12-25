@@ -3,7 +3,7 @@
 
 use adw::prelude::*;
 use gtk::{gio, glib};
-use retract_core::{Backend, Details, Error, Mode, Result, Status, bundle};
+use retract_core::{Backend, Details, Error, Result, Status, bundle};
 
 use crate::context::Context;
 use crate::{brokers, details, letters, sent};
@@ -17,7 +17,7 @@ pub fn present(app: &adw::Application) {
     let window = adw::ApplicationWindow::builder()
         .application(app)
         .title("Retract")
-        .default_width(720)
+        .default_width(820)
         .default_height(700)
         .build();
     start_backend(&window);
@@ -50,8 +50,7 @@ struct Start {
 
 /// Starts Python and reads the first data. This runs on a different thread.
 fn open() -> Result<Start> {
-    // The window uses test mode only for now.
-    let mut backend = Backend::start(Mode::test()?)?;
+    let mut backend = Backend::open()?;
     let status = backend.status()?;
     let details = backend.details()?;
     Ok(Start {
@@ -104,12 +103,13 @@ fn show_pages(window: &adw::ApplicationWindow, start: Start) {
     let toasts = adw::ToastOverlay::new();
     let context = Context::new(start.backend, window, &toasts);
 
+    let sent_page = sent::page(&context);
     let pages = adw::ViewStack::new();
     pages.add_titled_with_icon(
-        &details::page(&context, start.details.unwrap_or_default()),
+        &details::page(&context, start.details.unwrap_or_default(), &sent_page),
         Some("details"),
         "Your details",
-        "avatar-default-symbolic",
+        "retract-person-symbolic",
     );
     pages.add_titled_with_icon(
         &brokers::page(&context, start.status.brokers_known > 0),
@@ -121,13 +121,13 @@ fn show_pages(window: &adw::ApplicationWindow, start: Start) {
         &letters::page(&context),
         Some("letters"),
         "Emails",
-        "mail-unread-symbolic",
+        "retract-mail-symbolic",
     );
     pages.add_titled_with_icon(
-        &sent::page(&context),
+        &sent_page.stack,
         Some("sent"),
         "Sent",
-        "mail-send-symbolic",
+        "retract-send-symbolic",
     );
     // A user who is set up does not need the form first.
     if start.status.is_set_up() {
@@ -140,22 +140,16 @@ fn show_pages(window: &adw::ApplicationWindow, start: Start) {
         .build();
     let header = adw::HeaderBar::builder().title_widget(&switcher).build();
     header.pack_start(&about_button());
-    let banner = adw::Banner::builder()
-        .title("Test mode: separate data, and emails go only to you")
-        .revealed(true)
-        .build();
-
     toasts.set_child(Some(&pages));
     let view = adw::ToolbarView::new();
     view.add_top_bar(&header);
-    view.add_top_bar(&banner);
     view.set_content(Some(&toasts));
     window.set_content(Some(&view));
 }
 
 fn about_button() -> gtk::Button {
     let button = gtk::Button::builder()
-        .icon_name("help-about-symbolic")
+        .icon_name("retract-about-symbolic")
         .tooltip_text("About Retract")
         .build();
     button.connect_clicked(|button| {

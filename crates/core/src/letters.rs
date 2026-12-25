@@ -25,6 +25,11 @@ impl Letter {
         }
     }
 
+    /// A link that opens this letter in the mail app of the user.
+    pub fn mail_link(&self) -> String {
+        mail_link(&self.to, &self.subject)
+    }
+
     /// What this letter is, in words for the user.
     pub fn kind(&self) -> &'static str {
         match self.label.as_deref() {
@@ -36,12 +41,65 @@ impl Letter {
     }
 }
 
+/// The result when Retract sends a letter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Delivery {
+    Sent,
+    /// The mail server says that the address of the broker does not exist.
+    NoSuchAddress,
+}
+
+/// What the user must know before a letter goes out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SendInfo {
+    /// The email address of the user.
+    pub from: String,
+    /// True when Retract can send the letter itself.
+    pub direct: bool,
+}
+
+impl SendInfo {
+    /// The lines above the text of a letter. They show where it goes.
+    pub fn header(&self, letter: &Letter) -> String {
+        let (from, to, subject) = (&self.from, &letter.to, &letter.subject);
+        format!("From: {from}\nTo: {to}\nSubject: {subject}")
+    }
+
+    /// A text for the user when an email app must send the letter.
+    pub fn note(&self) -> Option<String> {
+        if self.direct {
+            return None;
+        }
+        Some(format!(
+            "Your email app can use a different address. Send the email from {}, because \
+             Retract looks for the replies there. If you connect your email account on the \
+             Your details page, Retract sends the email for you.",
+            self.from
+        ))
+    }
+
+    /// The question before Retract sends a letter.
+    pub fn question(&self, letter: &Letter) -> String {
+        let mut text = format!(
+            "Retract sends it from {} to {}. You cannot take it back.",
+            self.from, letter.to
+        );
+        if letter.label.is_none() {
+            text.push_str(
+                " This company possibly does not have your data yet, and the email gives it \
+                 your name and email address.",
+            );
+        }
+        text
+    }
+}
+
 /// A link that opens a new mail with the address and the subject.
 ///
 /// The body is not in the link. A letter is longer than some mail apps accept,
 /// and they cut the text without a warning. The frontend copies the body to
 /// the clipboard instead.
-pub(crate) fn mail_link(to: &str, subject: &str) -> String {
+fn mail_link(to: &str, subject: &str) -> String {
     format!("mailto:{}?subject={}", encode(to), encode(subject))
 }
 

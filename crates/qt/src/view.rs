@@ -6,7 +6,7 @@
 
 use retract_core::places::PLACES;
 use retract_core::{
-    Complaint, Details, FoundReply, Letter, MailInfo, Provider, Request, SearchResult,
+    Complaint, Details, FoundReply, Letter, MailInfo, Provider, Request, SearchResult, SendInfo,
 };
 use serde_json::{Value, json};
 
@@ -69,12 +69,23 @@ pub fn letters(letters: &[Letter]) -> Value {
                 "mark": letter.mark(),
                 "title": letter.broker,
                 "subtitle": format!("{} to {}", letter.kind(), letter.to),
-                "to": letter.to,
-                "subject": letter.subject,
-                "body": letter.body,
             })
         })
         .collect()
+}
+
+/// One letter, for the dialog.
+pub fn letter(letter: &Letter, info: &SendInfo) -> Value {
+    json!({
+        "mark": letter.mark(),
+        "title": letter.broker,
+        "header": info.header(letter),
+        "body": letter.body,
+        "note": info.note().unwrap_or_default(),
+        "question": info.question(letter),
+        "direct": info.direct,
+        "link": letter.mail_link(),
+    })
 }
 
 /// `now` is in seconds since 1970.

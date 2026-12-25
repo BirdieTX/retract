@@ -17,12 +17,10 @@ pub enum Error {
     BadAnswer(serde_json::Error),
     /// The tool understood the request and refused it. The text is for the user.
     Refused(String),
-    /// Test mode does not let this tool run, because it sends mail.
-    BlockedInTestMode(String),
-    /// We cannot find a folder for the test data.
+    /// We cannot find a folder for the data of Retract.
     NoDataFolder,
 }
-// Five of these seven errors exist because we asked a snake for JSON.
+// Five of these six errors exist because we asked a snake for JSON.
 
 /// A shorter name for the results in this library.
 pub type Result<T> = std::result::Result<T, Error>;
@@ -56,12 +54,6 @@ impl fmt::Display for Error {
                 write!(f, "The back end sent an unexpected answer: {source}")
             }
             Error::Refused(reason) => write!(f, "{reason}"),
-            Error::BlockedInTestMode(tool) => {
-                write!(
-                    f,
-                    "Test mode does not permit {tool}, because it sends mail."
-                )
-            }
             Error::NoDataFolder => write!(f, "Cannot find your home folder."),
         }
     }

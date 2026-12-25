@@ -7,12 +7,12 @@ use gtk::glib;
 use retract_core::{Complaint, FoundReply, Request};
 
 use crate::context::Context;
-use crate::{mail, request};
+use crate::request;
 
 pub struct Page {
     pub context: Context,
     /// Shows one of the children below by its name.
-    stack: gtk::Stack,
+    pub stack: gtk::Stack,
     check: gtk::Button,
     check_mail: gtk::Button,
     replies: adw::PreferencesGroup,
@@ -29,7 +29,9 @@ pub struct Page {
 const NOTHING: &str = "nothing";
 const REQUESTS: &str = "requests";
 
-pub fn page(context: &Context) -> gtk::Stack {
+/// Makes the page. The "Your details" page needs it too, to show the replies that
+/// Retract finds when the user connects an email account.
+pub fn page(context: &Context) -> Rc<Page> {
     let page = Rc::new(Page {
         context: context.clone(),
         stack: gtk::Stack::new(),
@@ -69,7 +71,7 @@ pub fn page(context: &Context) -> gtk::Stack {
     page.stack.add_named(&gtk::Box::default(), Some("start"));
     page.stack.add_named(
         &adw::StatusPage::builder()
-            .icon_name("mail-send-symbolic")
+            .icon_name("retract-send-symbolic")
             .title("No sent requests")
             .description("When you mark an email as sent, it moves to this page.")
             .build(),
@@ -83,7 +85,7 @@ pub fn page(context: &Context) -> gtk::Stack {
         page,
         move |_| start_refresh(&page)
     ));
-    page.stack.clone()
+    page
 }
 
 fn list() -> gtk::ListBox {
@@ -127,22 +129,10 @@ fn mail_row(page: &Rc<Page>) -> adw::ActionRow {
             glib::spawn_future_local(async move { page.check_replies().await });
         }
     ));
-    let account = gtk::Button::builder()
-        .icon_name("emblem-system-symbolic")
-        .tooltip_text("Email account")
-        .valign(gtk::Align::Center)
-        .css_classes(["flat"])
-        .build();
-    account.connect_clicked(glib::clone!(
-        #[weak]
-        page,
-        move |button| mail::present(button, &page)
-    ));
     let row = adw::ActionRow::builder()
         .title("Replies by email")
         .subtitle("Reads the replies of the brokers from your mailbox")
         .build();
-    row.add_suffix(&account);
     row.add_suffix(&page.check_mail);
     row
 }
@@ -228,18 +218,20 @@ impl Page {
         let result = self.context.run(|b| b.check_replies()).await;
         self.check_mail.set_sensitive(true);
         match result {
-            Ok(found) => self.show_replies(&found),
+            Ok(found) => {
+                self.context.toast(&match found.len() {
+                    0 => "No new replies".to_string(),
+                    1 => "1 new reply".to_string(),
+                    count => format!("{count} new replies"),
+                });
+                self.show_replies(&found);
+            }
             Err(error) => return self.context.show_error(&error),
         }
         self.refresh().await;
     }
 
     pub fn show_replies(&self, found: &[FoundReply]) {
-        self.context.toast(&match found.len() {
-            0 => "No new replies".to_string(),
-            1 => "1 new reply".to_string(),
-            count => format!("{count} new replies"),
-        });
         self.replies.set_visible(!found.is_empty());
         self.reply_list.remove_all();
         for item in found {

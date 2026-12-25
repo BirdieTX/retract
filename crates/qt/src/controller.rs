@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
-use retract_core::{Backend, Details, Error, FoundReply, Mode, Result, bundle};
+use retract_core::{Backend, Delivery, Details, Error, FoundReply, Letter, Result, bundle};
 use serde_json::Value;
 
 use crate::view;
@@ -76,9 +76,22 @@ pub mod qobject {
         #[qinvokable]
         fn refresh(self: Pin<&mut Self>);
 
-        /// Asks for the link of a letter. The answer is `mail_link_ready`.
+        /// Reads what the user must know about a letter. The answer is
+        /// `letter_opened`.
         #[qinvokable]
-        fn open_mail(self: Pin<&mut Self>, mark: &QString);
+        fn open_letter(self: Pin<&mut Self>, mark: &QString);
+
+        /// Sends a letter to the broker. The answer is `letter_sent`.
+        #[qinvokable]
+        fn send_letter(self: Pin<&mut Self>, mark: &QString);
+
+        /// `info` is JSON text. See `view::letter`.
+        #[qsignal]
+        fn letter_opened(self: Pin<&mut Self>, info: QString);
+
+        /// `error` is empty if the letter is sent.
+        #[qsignal]
+        fn letter_sent(self: Pin<&mut Self>, error: QString);
 
         #[qinvokable]
         fn mark_sent(self: Pin<&mut Self>, mark: &QString);
@@ -127,9 +140,6 @@ pub mod qobject {
         /// "Undo" button that restores this request.
         #[qsignal]
         fn message(self: Pin<&mut Self>, text: QString, removed: QString);
-
-        #[qsignal]
-        fn mail_link_ready(self: Pin<&mut Self>, link: QString);
 
         /// The tool read the reply. `ok` is false if it refused the text.
         #[qsignal]
@@ -439,20 +449,52 @@ impl Controller {
         );
     }
 
-    pub fn open_mail(self: Pin<&mut Self>, mark: &QString) {
+    pub fn open_letter(self: Pin<&mut Self>, mark: &QString) {
         let mark = mark.to_string();
         self.run(
             move |backend| {
-                let letters = backend.unsent_letters()?;
-                match letters.iter().find(|letter| letter.mark() == mark) {
-                    // In test mode, this link has the address of the user.
-                    Some(letter) => backend.mail_link(letter),
-                    None => Err(Error::Refused("This email is not there now.".into())),
-                }
+                let letter = find_letter(backend, &mark)?;
+                Ok(view::letter(&letter, &backend.send_info()?))
             },
             |controller, result| match result {
-                Ok(link) => controller.mail_link_ready(QString::from(&link)),
+                Ok(info) => controller.letter_opened(text(&info)),
                 Err(error) => controller.show_error(&error),
+            },
+        );
+    }
+
+    pub fn send_letter(mut self: Pin<&mut Self>, mark: &QString) {
+        if *self.busy() {
+            return;
+        }
+        self.as_mut().set_busy(true);
+        let mark = mark.to_string();
+        self.run(
+            move |backend| {
+                let letter = find_letter(backend, &mark)?;
+                Ok((backend.send(&letter)?, letter.broker))
+            },
+            |mut controller, result| {
+                controller.as_mut().set_busy(false);
+                match result {
+                    Ok((delivery, broker)) => {
+                        let message = match delivery {
+                            Delivery::Sent => format!("Sent to {broker}"),
+                            Delivery::NoSuchAddress => {
+                                format!("The email address of {broker} does not exist")
+                            }
+                        };
+                        controller.as_mut().letter_sent(QString::default());
+                        controller
+                            .as_mut()
+                            .message(QString::from(&message), QString::default());
+                        controller.refresh();
+                    }
+                    Err(error) if !error.is_disconnected() => {
+                        controller.letter_sent(QString::from(&error.to_string()));
+                    }
+                    Err(error) => controller.show_error(&error),
+                }
             },
         );
     }
@@ -461,11 +503,8 @@ impl Controller {
         let mark = mark.to_string();
         self.change(
             move |backend| {
-                let letters = backend.unsent_letters()?;
-                match letters.iter().find(|letter| letter.mark() == mark) {
-                    Some(letter) => backend.mark_sent(letter),
-                    None => Err(Error::Refused("This email is not there now.".into())),
-                }
+                let letter = find_letter(backend, &mark)?;
+                backend.mark_sent(&letter)
             },
             |()| ("Marked as sent".into(), String::new()),
         );
@@ -551,21 +590,23 @@ impl Controller {
             |mut controller, result| {
                 controller.as_mut().set_busy(false);
                 match result {
-                    Ok(found) => controller.show_replies(&found),
+                    Ok(found) => {
+                        let message = match found.len() {
+                            0 => "No new replies".to_string(),
+                            1 => "1 new reply".to_string(),
+                            count => format!("{count} new replies"),
+                        };
+                        controller.show_replies(&found, &message);
+                    }
                     Err(error) => controller.show_error(&error),
                 }
             },
         );
     }
 
-    fn show_replies(mut self: Pin<&mut Self>, found: &[FoundReply]) {
-        let message = match found.len() {
-            0 => "No new replies".to_string(),
-            1 => "1 new reply".to_string(),
-            count => format!("{count} new replies"),
-        };
+    fn show_replies(mut self: Pin<&mut Self>, found: &[FoundReply], message: &str) {
         self.as_mut()
-            .message(QString::from(&message), QString::default());
+            .message(QString::from(message), QString::default());
         self.as_mut().set_replies(text(&view::replies(found)));
         self.refresh();
     }
@@ -601,7 +642,14 @@ impl Controller {
                 match result {
                     Ok(found) => {
                         controller.as_mut().mail_connected(QString::default());
-                        controller.show_replies(&found);
+                        let message = match found.len() {
+                            0 => "Your email account is connected".to_string(),
+                            1 => "Connected. 1 new reply is on the Sent page".to_string(),
+                            count => {
+                                format!("Connected. {count} new replies are on the Sent page")
+                            }
+                        };
+                        controller.show_replies(&found, &message);
                     }
                     Err(error) if !error.is_disconnected() => {
                         controller.mail_connected(QString::from(&error.to_string()));
@@ -658,9 +706,17 @@ impl Controller {
 /// Starts Python and keeps it in `slot`. This runs on a different thread.
 fn open(slot: &Mutex<Option<Backend>>) -> Result<Option<Details>> {
     let mut slot = slot.lock().expect("no job panicked before");
-    // The window uses test mode only for now.
-    let backend = slot.insert(Backend::start(Mode::test()?)?);
+    let backend = slot.insert(Backend::open()?);
     backend.details()
+}
+
+/// QML knows a letter only by its mark.
+fn find_letter(backend: &Backend, mark: &str) -> Result<Letter> {
+    let letters = backend.unsent_letters()?;
+    letters
+        .into_iter()
+        .find(|letter| letter.mark() == mark)
+        .ok_or_else(|| Error::Refused("This email is not there now.".into()))
 }
 
 /// Seconds since 1970.

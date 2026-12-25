@@ -162,6 +162,13 @@ fn connect_group(dialog: &adw::Dialog, page: &Rc<Page>, info: &MailInfo) -> adw:
                 match result {
                     Ok(found) => {
                         dialog.close();
+                        page.context.toast(&match found.len() {
+                            0 => "Your email account is connected".to_string(),
+                            1 => "Connected. 1 new reply is on the Sent page".to_string(),
+                            count => {
+                                format!("Connected. {count} new replies are on the Sent page")
+                            }
+                        });
                         page.show_replies(&found);
                         sent::start_refresh(&page);
                     }
