@@ -73,7 +73,7 @@ pub fn page(context: &Context) -> Rc<Page> {
         &adw::StatusPage::builder()
             .icon_name("retract-send-symbolic")
             .title("No sent requests")
-            .description("When you mark an email as sent, it moves to this page.")
+            .description("After you send an email, it moves to this page.")
             .build(),
         Some(NOTHING),
     );

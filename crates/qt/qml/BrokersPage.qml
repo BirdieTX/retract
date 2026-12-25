@@ -1,4 +1,4 @@
-// The "Brokers" page: download the list and search it.
+// The "Brokers" page: download the list, search it, and select brokers.
 
 import QtQuick
 import QtQuick.Controls
@@ -10,6 +10,13 @@ Item {
     id: page
     required property Controller controller
     readonly property var found: JSON.parse(controller.brokers)
+    // A new model moves the list to its start, so go back to the old position.
+    onFoundChanged: {
+        const position = list.contentY
+        list.model = found.rows
+        list.forceLayout()
+        list.contentY = Math.max(0, Math.min(position, list.contentHeight - list.height))
+    }
 
     Hint {
         anchors.centerIn: parent
@@ -42,7 +49,10 @@ Item {
                 Layout.fillWidth: true
                 placeholderText: "Search by name"
                 // Wait until the user stops typing for a moment.
-                onTextChanged: searchTimer.restart()
+                onTextChanged: {
+                    list.contentY = 0
+                    searchTimer.restart()
+                }
             }
             Timer {
                 id: searchTimer
@@ -63,16 +73,37 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             ListView {
+                id: list
                 clip: true
-                model: page.found.rows
                 delegate: ListRow {
+                    id: row
                     required property var modelData
                     width: ListView.view.width
+                    // Leave space for the scroll bar.
+                    rightPadding: 20
                     title: modelData.title
                     subtitle: modelData.subtitle
-                    // These rows only show data, so a click does nothing.
+                    // A click on the text does nothing. The buttons do.
                     hoverEnabled: false
                     down: false
+                    Button {
+                        text: "Write email"
+                        visible: row.modelData.canWrite
+                        enabled: !page.controller.busy
+                        onClicked: page.controller.writeLetter(row.modelData.title)
+                    }
+                    Button {
+                        text: "Skip"
+                        visible: row.modelData.canSkip
+                        enabled: !page.controller.busy
+                        onClicked: page.controller.skipBroker(row.modelData.title)
+                    }
+                    Button {
+                        text: "Stop skipping"
+                        visible: row.modelData.canStopSkipping
+                        enabled: !page.controller.busy
+                        onClicked: page.controller.stopSkipping(row.modelData.title)
+                    }
                 }
             }
         }

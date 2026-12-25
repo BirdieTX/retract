@@ -66,6 +66,13 @@ pub struct MailInfo {
     pub connected: bool,
 }
 
+impl MailInfo {
+    /// True when the user can connect this account now.
+    pub fn can_connect(&self) -> bool {
+        !self.connected && self.provider != Provider::Microsoft
+    }
+}
+
 /// The data that we need to connect. It has no `Debug`, so that a mistake in
 /// our code cannot print the password.
 #[derive(Clone, Serialize, Deserialize)]

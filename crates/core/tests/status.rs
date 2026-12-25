@@ -4,7 +4,7 @@ use std::env;
 use std::fs;
 
 use retract_core::places::PLACES;
-use retract_core::{Backend, Details, Error};
+use retract_core::{Backend, Details, Error, Standing};
 
 #[test]
 fn a_new_folder_is_empty_and_not_set_up() {
@@ -238,5 +238,62 @@ fn reads_replies() {
         let check = backend.check_late().unwrap();
         assert_eq!(check.new_reminders(), 0);
         assert!(check.complaints.is_empty());
+    });
+}
+
+#[test]
+fn writes_to_a_selected_broker_and_skips_one() {
+    with_backend("choose", |backend| {
+        write_some(backend, 1);
+        // The full name finds one broker, or some brokers with longer names.
+        let broker = |backend: &mut Backend, name: &str| {
+            let found = backend.find_brokers(name).unwrap().brokers;
+            found.into_iter().find(|b| b.name == name).expect(name)
+        };
+        let all = backend.find_brokers("").unwrap().brokers;
+        let first = backend.unsent_letters().unwrap().remove(0).broker;
+        assert_eq!(broker(backend, &first).standing(), Standing::Written);
+
+        // Write to a broker that is not the next one on the list.
+        let new: Vec<String> = all
+            .iter()
+            .filter(|b| b.standing() == Standing::New)
+            .map(|b| b.name.clone())
+            .collect();
+        let selected = &new[10];
+        backend.write_letter(selected).unwrap();
+        let letters = backend.unsent_letters().unwrap();
+        assert_eq!(letters.len(), 2);
+        let letter = letters.iter().find(|l| l.broker == *selected).unwrap();
+        assert!(backend.write_letter(selected).is_err());
+        assert!(backend.write_letter("no such broker").is_err());
+
+        // A skip deletes the letter, and the tool does not write a new one.
+        backend.skip_broker(&first).unwrap();
+        assert_eq!(broker(backend, &first).standing(), Standing::Skipped);
+        assert_eq!(backend.unsent_letters().unwrap().len(), 1);
+        backend.write_letters(3).unwrap();
+        let letters = backend.unsent_letters().unwrap();
+        assert!(letters.iter().all(|l| l.broker != first));
+        backend.stop_skipping(&first).unwrap();
+        assert_eq!(broker(backend, &first).standing(), Standing::New);
+
+        // After a send, and after the user removes the request.
+        backend.mark_sent(letter).unwrap();
+        assert_eq!(broker(backend, selected).standing(), Standing::Asked);
+        backend.remove_request(&letter.reference).unwrap();
+        assert_eq!(broker(backend, selected).standing(), Standing::Removed);
+
+        // These groups get a letter only if the user selects a broker.
+        for name in ["Booking.com", "Datagma"] {
+            assert_eq!(broker(backend, name).standing(), Standing::OnlyIfSelected);
+            backend.write_letter(name).unwrap();
+            assert_eq!(broker(backend, name).standing(), Standing::Written);
+        }
+        // The tool agrees that this broker is not for people in Texas.
+        let name = "Data HQ Limited";
+        assert_eq!(broker(backend, name).standing(), Standing::Elsewhere);
+        assert!(backend.write_letter(name).is_err());
+        assert_eq!(broker(backend, "AT&T").standing(), Standing::Other);
     });
 }

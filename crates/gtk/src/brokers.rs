@@ -1,11 +1,11 @@
-//! The "Brokers" page: download the list and search it.
+//! The "Brokers" page: download the list, search it, and select brokers.
 
 use std::cell::Cell;
 use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk::glib;
-use retract_core::{Broker, SearchResult};
+use retract_core::{Backend, Broker, Result, SearchResult};
 
 use crate::context::Context;
 
@@ -16,6 +16,7 @@ struct Page {
     search: gtk::SearchEntry,
     count: gtk::Label,
     list: gtk::ListBox,
+    scroll: gtk::ScrolledWindow,
     /// The number of the last search. See [`Page::find`].
     last_search: Cell<u32>,
 }
@@ -42,6 +43,10 @@ pub fn page(context: &Context, has_brokers: bool) -> gtk::Stack {
             .selection_mode(gtk::SelectionMode::None)
             .css_classes(["boxed-list"])
             .build(),
+        scroll: gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .vexpand(true)
+            .build(),
         last_search: Cell::new(0),
     });
 
@@ -53,13 +58,26 @@ pub fn page(context: &Context, has_brokers: bool) -> gtk::Stack {
     page.search.connect_search_changed(glib::clone!(
         #[strong]
         page,
-        move |_| start_find(&page)
+        move |_| {
+            page.scroll.vadjustment().set_value(0.0);
+            start_find(&page);
+        }
     ));
 
     if has_brokers {
         page.stack.set_visible_child_name(LIST);
-        start_find(&page);
     }
+    // The user can send or remove an email on a different page. So read the list
+    // again each time that this page becomes visible.
+    page.stack.connect_map(glib::clone!(
+        #[strong]
+        page,
+        move |_| {
+            if page.stack.visible_child_name().as_deref() == Some(LIST) {
+                start_find(&page);
+            }
+        }
+    ));
     page.stack.clone()
 }
 
@@ -105,15 +123,11 @@ fn list_view(page: &Rc<Page>) -> gtk::Box {
     let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
     content.append(&page.count);
     content.append(&page.list);
-    let scroll = gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .vexpand(true)
-        .child(&clamp(&content))
-        .build();
+    page.scroll.set_child(Some(&clamp(&content)));
 
     let view = gtk::Box::new(gtk::Orientation::Vertical, 0);
     view.append(&clamp(&top));
-    view.append(&scroll);
+    view.append(&page.scroll);
     view
 }
 
@@ -144,7 +158,7 @@ fn start_find(page: &Rc<Page>) {
 }
 
 impl Page {
-    async fn download(&self) {
+    async fn download(self: &Rc<Self>) {
         let before = self.stack.visible_child_name();
         self.stack.set_visible_child_name(DOWNLOADING);
 
@@ -168,9 +182,10 @@ impl Page {
     }
 
     /// Searches for the text in the search box.
+    ///
     /// Each search gets a number. If the user types more before the answer
     /// comes, the number is old and we ignore that answer.
-    async fn find(&self) {
+    async fn find(self: &Rc<Self>) {
         let number = self.last_search.get().wrapping_add(1);
         self.last_search.set(number);
 
@@ -185,34 +200,86 @@ impl Page {
         }
     }
 
-    fn show(&self, found: &SearchResult) {
+    fn show(self: &Rc<Self>, found: &SearchResult) {
+        let position = self.scroll.vadjustment().value();
         self.count.set_label(&count_text(found));
         self.list.set_visible(!found.brokers.is_empty());
         self.list.remove_all();
         for broker in &found.brokers {
-            self.list.append(&row(broker));
+            self.list.append(&self.row(broker));
         }
+        // The new rows have no size yet, so go back to the old position later.
+        glib::idle_add_local_once(glib::clone!(
+            #[weak(rename_to = page)]
+            self,
+            move || page.scroll.vadjustment().set_value(position)
+        ));
     }
-}
 
-fn row(broker: &Broker) -> adw::ActionRow {
-    let contact = if broker.email.is_empty() {
-        "No email address in the list"
-    } else {
-        &broker.email
-    };
-    let subtitle = if broker.registered {
-        format!("{contact}\nOn a government registry")
-    } else {
-        contact.to_string()
-    };
-    let row = adw::ActionRow::new();
-    // Names such as "Dun & Bradstreet" are not markup. Set this before the
-    // title, because GTK reads the title immediately.
-    row.set_use_markup(false);
-    row.set_title(&broker.name);
-    row.set_subtitle(&subtitle);
-    row
+    fn row(self: &Rc<Self>, broker: &Broker) -> adw::ActionRow {
+        let row = adw::ActionRow::new();
+        // Names such as "Dun & Bradstreet" are not markup. Set this before the
+        // title, because GTK reads the title immediately.
+        row.set_use_markup(false);
+        row.set_title(&broker.name);
+        row.set_subtitle(&broker.text());
+
+        let standing = broker.standing();
+        if standing.can_write() {
+            let button = self.row_button("Write email", &broker.name, |b, name| {
+                b.write_letter(name)?;
+                Ok(format!("The email to {name} is on the Emails page"))
+            });
+            row.add_suffix(&button);
+        }
+        if standing.can_skip() {
+            let button = self.row_button("Skip", &broker.name, |b, name| {
+                b.skip_broker(name)?;
+                Ok(format!("Retract does not write to {name}"))
+            });
+            row.add_suffix(&button);
+        }
+        if standing.can_stop_skipping() {
+            let button = self.row_button("Stop skipping", &broker.name, |b, name| {
+                b.stop_skipping(name)?;
+                Ok(format!("Retract can write to {name} again"))
+            });
+            row.add_suffix(&button);
+        }
+        row
+    }
+
+    /// A button that runs `job` for one broker, shows its text, and reads the
+    /// list again.
+    fn row_button(
+        self: &Rc<Self>,
+        label: &str,
+        broker: &str,
+        job: fn(&mut Backend, &str) -> Result<String>,
+    ) -> gtk::Button {
+        let button = gtk::Button::builder()
+            .label(label)
+            .valign(gtk::Align::Center)
+            .build();
+        let broker = broker.to_string();
+        button.connect_clicked(glib::clone!(
+            #[weak(rename_to = page)]
+            self,
+            move |button| {
+                button.set_sensitive(false);
+                let (button, broker) = (button.clone(), broker.clone());
+                glib::spawn_future_local(async move {
+                    match page.context.run(move |b| job(b, &broker)).await {
+                        Ok(text) => page.context.toast(&text),
+                        Err(error) => page.context.show_error(&error),
+                    }
+                    button.set_sensitive(true);
+                    page.find().await;
+                });
+            }
+        ));
+        button
+    }
 }
 
 fn count_text(found: &SearchResult) -> String {
@@ -237,6 +304,9 @@ mod tests {
             email: String::new(),
             website: String::new(),
             registered: false,
+            status: String::new(),
+            removed: false,
+            elsewhere: false,
         };
         SearchResult {
             matching,

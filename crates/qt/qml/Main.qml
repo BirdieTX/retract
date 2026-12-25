@@ -21,6 +21,7 @@ ApplicationWindow {
         onMessage: (text, removed) => messageBar.show(text, removed)
         onLetterOpened: (info) => emailDialog.show(JSON.parse(info))
         onLetterSent: (error) => emailDialog.finish(error)
+        onAccountOffered: accountDialog.open()
         onMailLoaded: mailDialog.show()
         onMailConnected: (error) => mailDialog.finish(error)
         onReplyRead: (ok, text) => {
@@ -152,6 +153,28 @@ ApplicationWindow {
     AboutDialog {
         id: aboutDialog
         controller: app
+    }
+    // The user sees this after "Save", not before: the account needs the saved
+    // email address.
+    Dialog {
+        id: accountDialog
+        title: "Connect your email account?"
+        anchors.centerIn: parent
+        width: 460
+        modal: true
+        Label {
+            width: accountDialog.availableWidth
+            text: "Your details are saved. Retract can send your emails and read the replies "
+                  + "through " + (JSON.parse(app.mail).email ?? "") + ". You can also do this later, "
+                  + "at the bottom of this page."
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+        }
+        footer: DialogButtonBox {
+            Button { text: "Set up…"; DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole }
+            Button { text: "Not now"; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+        }
+        onAccepted: app.loadMail()
     }
     Dialog {
         id: replyDialog

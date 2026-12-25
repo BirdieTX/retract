@@ -8,8 +8,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
-use retract_core::{Backend, Delivery, Details, Error, FoundReply, Letter, Result, bundle};
-use serde_json::Value;
+use retract_core::{
+    Backend, Delivery, Details, Error, FoundReply, Letter, MailInfo, Result, bundle,
+};
+use serde_json::{Value, json};
 
 use crate::view;
 
@@ -68,6 +70,16 @@ pub mod qobject {
 
         #[qinvokable]
         fn find_brokers(self: Pin<&mut Self>, text: &QString);
+
+        /// These need the full name of the broker.
+        #[qinvokable]
+        fn write_letter(self: Pin<&mut Self>, broker: &QString);
+
+        #[qinvokable]
+        fn skip_broker(self: Pin<&mut Self>, broker: &QString);
+
+        #[qinvokable]
+        fn stop_skipping(self: Pin<&mut Self>, broker: &QString);
 
         #[qinvokable]
         fn write_letters(self: Pin<&mut Self>, limit: i32);
@@ -128,6 +140,10 @@ pub mod qobject {
 
         #[qinvokable]
         fn disconnect_mail(self: Pin<&mut Self>);
+
+        /// The user saved a new email address, and can connect its account.
+        #[qsignal]
+        fn account_offered(self: Pin<&mut Self>);
 
         #[qsignal]
         fn mail_loaded(self: Pin<&mut Self>);
@@ -290,8 +306,9 @@ impl Controller {
                         .as_mut()
                         .set_details(text(&view::details(&details)));
                     controller.as_mut().rust_mut().saved = details;
+                    // Before the first setup there is no account, so ignore the error.
+                    controller.as_mut().refresh_mail(|_, _| {});
                     controller.as_mut().refresh();
-                    controller.as_mut().find_again();
                     controller.set_phase(QString::from("ready"));
                 }
                 Err(error) => {
@@ -333,11 +350,18 @@ impl Controller {
                 controller.as_mut().set_busy(false);
                 match result {
                     Ok(details) => {
+                        let is_new = controller.rust().saved.email.trim() != details.email.trim();
                         controller.as_mut().rust_mut().saved = details;
-                        controller
-                            .as_mut()
-                            .message(QString::from("Your details are saved"), QString::default());
-                        controller.refresh();
+                        controller.as_mut().refresh();
+                        controller.refresh_mail(move |controller, info| match info {
+                            Ok(info) if is_new && info.can_connect() => {
+                                controller.account_offered();
+                            }
+                            _ => controller.message(
+                                QString::from("Your details are saved"),
+                                QString::default(),
+                            ),
+                        });
                     }
                     Err(error) => controller.show_error(&error),
                 }
@@ -364,7 +388,6 @@ impl Controller {
                         controller
                             .as_mut()
                             .message(QString::from(text), QString::default());
-                        controller.as_mut().find_again();
                         controller.refresh();
                     }
                     Err(error) => controller.show_error(&error),
@@ -401,6 +424,33 @@ impl Controller {
     fn find_again(self: Pin<&mut Self>) {
         let search = QString::from(&self.rust().search_text);
         self.find_brokers(&search);
+    }
+
+    pub fn write_letter(self: Pin<&mut Self>, broker: &QString) {
+        let broker = broker.to_string();
+        let message = format!("The email to {broker} is on the Emails page");
+        self.change(
+            move |backend| backend.write_letter(&broker),
+            |()| (message, String::new()),
+        );
+    }
+
+    pub fn skip_broker(self: Pin<&mut Self>, broker: &QString) {
+        let broker = broker.to_string();
+        let message = format!("Retract does not write to {broker}");
+        self.change(
+            move |backend| backend.skip_broker(&broker),
+            |()| (message, String::new()),
+        );
+    }
+
+    pub fn stop_skipping(self: Pin<&mut Self>, broker: &QString) {
+        let broker = broker.to_string();
+        let message = format!("Retract can write to {broker} again");
+        self.change(
+            move |backend| backend.stop_skipping(&broker),
+            |()| (message, String::new()),
+        );
     }
 
     pub fn write_letters(self: Pin<&mut Self>, limit: i32) {
@@ -442,7 +492,11 @@ impl Controller {
                     controller
                         .as_mut()
                         .set_sent(text(&view::requests(&sent, now)));
-                    controller.set_removed(text(&view::requests(&removed, now)));
+                    controller
+                        .as_mut()
+                        .set_removed(text(&view::requests(&removed, now)));
+                    // The broker list shows what the user did with each broker.
+                    controller.find_again();
                 }
                 Err(error) => controller.show_error(&error),
             },
@@ -612,14 +666,27 @@ impl Controller {
     }
 
     pub fn load_mail(self: Pin<&mut Self>) {
+        self.refresh_mail(|controller, result| match result {
+            Ok(_) => controller.mail_loaded(),
+            Err(error) => controller.show_error(&error),
+        });
+    }
+
+    /// Reads the state of the email account, then runs `done`.
+    fn refresh_mail<D>(self: Pin<&mut Self>, done: D)
+    where
+        D: FnOnce(Pin<&mut Self>, Result<MailInfo>) + Send + 'static,
+    {
         self.run(
             |backend| backend.mail_info(),
-            |mut controller, result| match result {
-                Ok(info) => {
-                    controller.as_mut().set_mail(text(&view::mail(&info)));
-                    controller.mail_loaded();
-                }
-                Err(error) => controller.show_error(&error),
+            |mut controller, result| {
+                let mail = match &result {
+                    Ok(info) => view::mail(info),
+                    // The window can show the address without the password manager.
+                    Err(_) => json!({ "email": controller.rust().saved.email }),
+                };
+                controller.as_mut().set_mail(text(&mail));
+                done(controller, result);
             },
         );
     }
@@ -642,6 +709,7 @@ impl Controller {
                 match result {
                     Ok(found) => {
                         controller.as_mut().mail_connected(QString::default());
+                        controller.as_mut().refresh_mail(|_, _| {});
                         let message = match found.len() {
                             0 => "Your email account is connected".to_string(),
                             1 => "Connected. 1 new reply is on the Sent page".to_string(),
@@ -660,8 +728,8 @@ impl Controller {
         );
     }
 
-    pub fn disconnect_mail(self: Pin<&mut Self>) {
-        self.change(
+    pub fn disconnect_mail(mut self: Pin<&mut Self>) {
+        self.as_mut().change(
             |backend| backend.disconnect_mail(),
             |()| {
                 (
@@ -670,6 +738,8 @@ impl Controller {
                 )
             },
         );
+        // The jobs run one after the other, so this reads the new state.
+        self.refresh_mail(|_, _| {});
     }
 
     pub fn check_late(mut self: Pin<&mut Self>) {

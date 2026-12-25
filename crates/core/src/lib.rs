@@ -28,7 +28,7 @@ mod state;
 pub mod status;
 
 pub use backend::Backend;
-pub use brokers::{Broker, Download, SearchResult};
+pub use brokers::{Broker, Download, SearchResult, Standing};
 pub use details::Details;
 pub use error::{Error, Result};
 pub use letters::{Delivery, Letter, SendInfo};

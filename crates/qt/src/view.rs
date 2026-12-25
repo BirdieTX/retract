@@ -33,17 +33,14 @@ pub fn brokers(found: &SearchResult) -> Value {
         .brokers
         .iter()
         .map(|broker| {
-            let contact = if broker.email.is_empty() {
-                "No email address in the list"
-            } else {
-                &broker.email
-            };
-            let registry = if broker.registered {
-                "\nOn a government registry"
-            } else {
-                ""
-            };
-            json!({ "title": broker.name, "subtitle": format!("{contact}{registry}") })
+            let standing = broker.standing();
+            json!({
+                "title": broker.name,
+                "subtitle": broker.text(),
+                "canWrite": standing.can_write(),
+                "canSkip": standing.can_skip(),
+                "canStopSkipping": standing.can_stop_skipping(),
+            })
         })
         .collect();
     json!({ "count": count_text(found), "rows": rows })
@@ -153,6 +150,7 @@ pub fn mail(info: &MailInfo) -> Value {
         "email": info.email,
         "connected": info.connected,
         "help": info.provider.help(),
+        "canConnect": info.can_connect(),
         "possible": info.provider != Provider::Microsoft,
         "needsServers": info.provider == Provider::Unknown,
     })
@@ -171,6 +169,9 @@ mod tests {
             email: String::new(),
             website: String::new(),
             registered: true,
+            status: String::new(),
+            removed: false,
+            elsewhere: false,
         };
         let found = SearchResult {
             matching: 812,
@@ -186,7 +187,7 @@ mod tests {
         assert_eq!(view["rows"][0]["title"], "Dun & <Bradstreet>");
         assert_eq!(
             view["rows"][0]["subtitle"],
-            "No email address in the list\nOn a government registry"
+            "On a government registry\nTakes requests only on its website"
         );
     }
 

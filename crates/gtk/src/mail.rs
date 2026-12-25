@@ -8,19 +8,17 @@ use retract_core::{MailInfo, Provider};
 
 use crate::sent::{self, Page};
 
-/// Reads the account, then opens the dialog in the window with `parent`.
-pub fn present(parent: &gtk::Button, page: &Rc<Page>) {
-    let parent = parent.clone();
-    let page = Rc::clone(page);
-    glib::spawn_future_local(async move {
-        parent.set_sensitive(false);
-        let info = page.context.run(|b| b.mail_info()).await;
-        parent.set_sensitive(true);
-        match info {
-            Ok(info) => dialog(&page, &info).present(Some(&parent)),
-            Err(error) => page.context.show_error(&error),
+/// Reads the account, then opens the dialog in the window with `parent`. When
+/// the user closes the dialog, this calls `closed`.
+pub async fn present(parent: &impl IsA<gtk::Widget>, page: &Rc<Page>, closed: impl Fn() + 'static) {
+    match page.context.run(|b| b.mail_info()).await {
+        Ok(info) => {
+            let dialog = dialog(page, &info);
+            dialog.connect_closed(move |_| closed());
+            dialog.present(Some(parent));
         }
-    });
+        Err(error) => page.context.show_error(&error),
+    }
 }
 
 fn dialog(page: &Rc<Page>, info: &MailInfo) -> adw::Dialog {

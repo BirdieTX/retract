@@ -82,6 +82,20 @@ struct BrokerRecord {
     name: String,
     email: String,
     left_out: bool,
+    /// The codes of the places that the broker has data about. `None` means all.
+    only: Option<Vec<String>>,
+}
+
+impl BrokerRecord {
+    /// The same rule as `covers` in the Python tool.
+    fn covers(&self, place: &str) -> bool {
+        let Some(only) = &self.only else {
+            return true;
+        };
+        let has = |code: &str| only.iter().any(|only| only == code);
+        // The tool has more than one law for these two countries of the EU.
+        has(place) || (matches!(place, "spain" | "austria") && has("eu"))
+    }
 }
 
 impl RequestRecord {
@@ -188,6 +202,19 @@ impl StateFile {
                 request
             });
         newest_first(requests)
+    }
+
+    /// The names of the brokers that have no data about people from the place
+    /// of the user.
+    pub fn brokers_elsewhere(&self) -> BTreeSet<&str> {
+        let Some(details) = &self.profile else {
+            return BTreeSet::new();
+        };
+        let brokers = self.brokers.values();
+        brokers
+            .filter(|broker| !broker.covers(&details.place))
+            .map(|broker| broker.name.as_str())
+            .collect()
     }
 
     /// The requests that the user removed, with the newest first.
@@ -335,6 +362,55 @@ fn take_removed(state: &mut Value, reference: &str) -> Result<Value> {
     Ok(old)
 }
 
+/// Puts a broker on the "skip" list and deletes its letter that is not sent.
+/// These are the same rules as `skip_brokers` in the Python tool, but for the
+/// full name of one broker.
+pub(crate) fn skip_broker(state: &mut Value, name: &str) -> Result<()> {
+    let code = broker_code(state, name)?;
+    object(state, "requests")?.retain(|_, request| {
+        let is_new_letter = request["state"] == "draft" && request["sent_at"] == 0;
+        !(request["broker"] == *code && is_new_letter)
+    });
+    let mut skipped = skip_list(state);
+    skipped.insert(code);
+    set_skip_list(state, skipped);
+    Ok(())
+}
+
+pub(crate) fn stop_skipping(state: &mut Value, name: &str) -> Result<()> {
+    let code = broker_code(state, name)?;
+    // While a request is removed, Retract must not write to its broker.
+    let mut removed = object(state, REMOVED)?.values();
+    if removed.any(|old| old["request"]["broker"] == *code) {
+        return Err(Error::Refused(
+            "You removed the request to this broker. Restore it on the Sent page first.".into(),
+        ));
+    }
+    if object(state, REMOVED)?.is_empty() {
+        object_of(state)?.shift_remove(REMOVED);
+    }
+    let mut skipped = skip_list(state);
+    skipped.remove(&code);
+    set_skip_list(state, skipped);
+    Ok(())
+}
+
+/// Finds the code of a broker. If two brokers have the same name, we do not know
+/// which one the user means.
+fn broker_code(state: &Value, name: &str) -> Result<String> {
+    let brokers = state["brokers"].as_object().into_iter().flatten();
+    let codes: Vec<&String> = brokers
+        .filter(|(_, broker)| broker["name"] == *name)
+        .map(|(code, _)| code)
+        .collect();
+    match codes.as_slice() {
+        [code] => Ok(code.to_string()),
+        _ => Err(Error::Refused(format!(
+            "Cannot find one broker with the name {name}."
+        ))),
+    }
+}
+
 /// The codes of the brokers that the tool must not write to. A `BTreeSet` is
 /// always in order, and the tool also keeps this list in order.
 fn skip_list(state: &Value) -> BTreeSet<String> {
@@ -465,6 +541,35 @@ mod tests {
         delete_removed(&mut state, "req-2").unwrap();
         assert!(state.get("skip").is_none());
         assert!(state.get(REMOVED).is_none());
+    }
+
+    #[test]
+    fn skips_one_broker_and_ends_the_skip() {
+        let mut state = sample();
+        state["brokers"]["b"] = json!({ "name": "Alpha Data", "email": "b@example.com" });
+        state["requests"]["req-3"] = json!({ "broker": "b", "state": "draft", "sent_at": 0 });
+        let before = state.clone();
+
+        // "Alpha" is also a part of the other name, but only one is skipped.
+        skip_broker(&mut state, "Alpha").unwrap();
+        assert_eq!(state["skip"], json!(["a"]));
+        // A request that was sent stays, and so does the letter of the other broker.
+        assert_eq!(state["requests"], before["requests"]);
+        stop_skipping(&mut state, "Alpha").unwrap();
+        assert_eq!(state, before);
+
+        skip_broker(&mut state, "Alpha Data").unwrap();
+        assert!(state["requests"].get("req-3").is_none());
+        assert!(skip_broker(&mut state, "Alp").is_err());
+    }
+
+    #[test]
+    fn a_removed_request_keeps_the_skip() {
+        let mut state = sample();
+        remove_request(&mut state, "req-1").unwrap();
+        let before = state.clone();
+        assert!(stop_skipping(&mut state, "Alpha").is_err());
+        assert_eq!(state, before);
     }
 
     #[test]

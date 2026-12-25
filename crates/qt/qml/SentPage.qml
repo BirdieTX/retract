@@ -37,7 +37,7 @@ Item {
         anchors.centerIn: parent
         visible: page.sent.length === 0 && page.removed.length === 0
         title: "No sent requests"
-        text: "When you mark an email as sent, it moves to this page."
+        text: "After you send an email, it moves to this page."
     }
 
     ScrollView {

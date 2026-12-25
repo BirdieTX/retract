@@ -10,6 +10,7 @@ ScrollView {
     id: page
     required property Controller controller
     readonly property var places: JSON.parse(controller.places)
+    readonly property var mail: JSON.parse(controller.mail)
     contentWidth: availableWidth
 
     // Fill in the form when the controller has the saved details.
@@ -85,28 +86,6 @@ ScrollView {
             Layout.fillWidth: true
             Layout.leftMargin: 12
             Layout.rightMargin: 12
-            title: "Sending and replies (optional)"
-
-            RowLayout {
-                anchors.fill: parent
-                Label {
-                    Layout.fillWidth: true
-                    text: "Retract can send the emails and read the replies through your own mailbox. "
-                          + "Connect Gmail or a different provider. Save your details first."
-                    wrapMode: Text.Wrap
-                }
-                Button {
-                    text: "Email account…"
-                    enabled: !page.controller.busy
-                    onClicked: page.controller.loadMail()
-                }
-            }
-        }
-
-        GroupBox {
-            Layout.fillWidth: true
-            Layout.leftMargin: 12
-            Layout.rightMargin: 12
             title: "Location (optional)"
 
             ColumnLayout {
@@ -136,6 +115,41 @@ ScrollView {
             onClicked: page.controller.saveDetails(
                 nameField.text, emailField.text, page.places[placeBox.typedIndex].code,
                 cityField.text, regionField.text, countryField.text)
+        }
+
+        // The account needs the saved email address, so it comes after "Save",
+        // and it is visible only when there is one.
+        GroupBox {
+            Layout.fillWidth: true
+            Layout.leftMargin: 12
+            Layout.rightMargin: 12
+            Layout.bottomMargin: 12
+            visible: page.controller.isSetUp
+            title: "Sending and replies"
+
+            ColumnLayout {
+                anchors.fill: parent
+                Label {
+                    Layout.fillWidth: true
+                    text: "Retract can send the emails and read the replies through your own mailbox."
+                    wrapMode: Text.Wrap
+                    opacity: 0.7
+                }
+                RowLayout {
+                    Label {
+                        Layout.fillWidth: true
+                        text: (page.mail.email ?? "")
+                              + (page.mail.connected ? "\nConnected" : "\nNot connected")
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                    }
+                    Button {
+                        text: page.mail.connected ? "Change…" : "Set up…"
+                        enabled: !page.controller.busy
+                        onClicked: page.controller.loadMail()
+                    }
+                }
+            }
         }
     }
 }

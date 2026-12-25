@@ -27,6 +27,9 @@ const BACKEND_DIR: &str = "RETRACT_BACKEND_DIR";
 /// Sends one email. See the file for the reason.
 const SEND_ONE: &str = include_str!("send_one.py");
 
+/// Writes one email. See the file for the reason.
+const WRITE_ONE: &str = include_str!("write_one.py");
+
 /// The folder of Retract itself, for example `~/.local/share/retract`.
 fn data_folder() -> Result<PathBuf> {
     let base = if cfg!(windows) {
@@ -227,7 +230,46 @@ impl Backend {
     /// sends no more than 50 at a time.
     pub fn find_brokers(&mut self, text: &str) -> Result<SearchResult> {
         let answer = self.call("fdb_find_brokers", json!({ "text": text }))?;
-        Ok(serde_json::from_value(answer)?)
+        let mut found: SearchResult = serde_json::from_value(answer)?;
+        // The answer does not say these things, but the records do.
+        let state = self.read_state()?;
+        let removed = state.removed_requests();
+        let elsewhere = state.brokers_elsewhere();
+        for broker in &mut found.brokers {
+            broker.removed = removed.iter().any(|request| request.broker == broker.name);
+            broker.elsewhere = elsewhere.contains(broker.name.as_str());
+        }
+        Ok(found)
+    }
+
+    /// Writes a letter to the broker with this full name. This sends nothing.
+    pub fn write_letter(&mut self, broker: &str) -> Result<()> {
+        // The tool answers with one of its commands if there are no details.
+        self.email()?;
+        let command = python(&self.data_dir)?;
+        let answer = run_script(command, WRITE_ONE, &json!({ "broker": broker }))?;
+        let answer = answer.ok_or(Error::Stopped)?;
+        if answer["written"] != 1 {
+            return Err(Error::Refused(format!(
+                "Retract cannot write to {broker}. Search for it again to see the reason."
+            )));
+        }
+        Ok(())
+    }
+
+    /// Skips the broker with this full name: it gets no new letter. A first
+    /// letter that is written but not sent is deleted.
+    pub fn skip_broker(&mut self, broker: &str) -> Result<()> {
+        file::edit(&self.state_file(), |state| {
+            state::skip_broker(state, broker)
+        })
+    }
+
+    /// Ends the skip for the broker with this full name.
+    pub fn stop_skipping(&mut self, broker: &str) -> Result<()> {
+        file::edit(&self.state_file(), |state| {
+            state::stop_skipping(state, broker)
+        })
     }
 
     /// Writes up to `limit` letters to brokers that do not have one yet. Gives
@@ -345,7 +387,7 @@ impl Drop for Backend {
     }
 }
 
-/// Runs `script` in a new Python process that sends one letter.
+/// Sends one letter. In the app, `script` is always [`SEND_ONE`].
 fn send_one(
     data_dir: &Path,
     account: &MailAccount,
@@ -354,6 +396,31 @@ fn send_one(
 ) -> Result<Delivery> {
     let mut command = python(data_dir)?;
     apply_account(&mut command, account);
+    let wanted = json!({
+        "ref": letter.reference,
+        "label": letter.label.as_deref().unwrap_or("request"),
+        "to": letter.to,
+        "subject": letter.subject,
+        "body": letter.body,
+    });
+    let answer = run_script(command, script, &wanted)?.ok_or_else(|| {
+        Error::Refused(
+            "The back end stopped while it sent the email. Look in the Sent folder of your \
+             email account before you try again."
+                .into(),
+        )
+    })?;
+    match answer["sent"][0].as_str() {
+        // The tool writes "req-1a2b3c4d (bounced: ... does not exist)".
+        Some(text) if text.contains("(bounced: ") => Ok(Delivery::NoSuchAddress),
+        Some(_) => Ok(Delivery::Sent),
+        None => Err(Error::Refused("The email was not sent.".into())),
+    }
+}
+
+/// Runs one of our small scripts in a new Python process. Gives `None` if the
+/// script stopped before it answered.
+fn run_script(mut command: Command, script: &str, input: &Value) -> Result<Option<Value>> {
     let mut child = command
         .args(["-c", script])
         .stdin(Stdio::piped())
@@ -363,42 +430,25 @@ fn send_one(
             program: command.get_program().to_string_lossy().into_owned(),
             source,
         })?;
-
-    let wanted = json!({
-        "ref": letter.reference,
-        "label": letter.label.as_deref().unwrap_or("request"),
-        "to": letter.to,
-        "subject": letter.subject,
-        "body": letter.body,
-    });
     // `stdin` goes out of scope at the end of this line. That closes the pipe,
     // and Python knows that it has all the data.
     let written = child
         .stdin
         .take()
         .expect("stdin is piped")
-        .write_all(wanted.to_string().as_bytes());
+        .write_all(input.to_string().as_bytes());
     let output = child.wait_with_output()?;
-    written?;
 
     // The answer is the last line. The tool can print other text before it.
     let text = String::from_utf8_lossy(&output.stdout);
-    let last = text.lines().last().ok_or_else(|| {
-        Error::Refused(
-            "The back end stopped while it sent the email. Look in the Sent folder of your \
-             email account before you try again."
-                .into(),
-        )
-    })?;
+    let Some(last) = text.lines().last() else {
+        return Ok(None);
+    };
+    written?;
     let answer: Value = serde_json::from_str(last)?;
-    if let Some(problem) = answer["error"].as_str() {
-        return Err(Error::Refused(problem.to_string()));
-    }
-    match answer["sent"][0].as_str() {
-        // The tool writes "req-1a2b3c4d (bounced: ... does not exist)".
-        Some(text) if text.contains("(bounced: ") => Ok(Delivery::NoSuchAddress),
-        Some(_) => Ok(Delivery::Sent),
-        None => Err(Error::Refused("The email was not sent.".into())),
+    match answer["error"].as_str() {
+        Some(problem) => Err(Error::Refused(problem.to_string())),
+        None => Ok(Some(answer)),
     }
 }
 
