@@ -1,0 +1,53 @@
+# Builds the Qt app for Windows and gives a zip file with everything that it
+# needs, except Python. Start it by hand: Actions > Windows > Run workflow.
+
+name: Windows
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # Qt for Windows is built with Visual Studio 2022, and this image has it.
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update Rust
+        run: rustup update stable && rustup default stable
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.8.3"
+          arch: win64_msvc2022_64
+
+      - name: Build
+        run: cargo build --release --locked --bin retract-qt
+        env:
+          QMAKE: ${{ env.QT_ROOT_DIR }}\bin\qmake.exe
+
+      - name: Collect the files
+        run: |
+          mkdir Retract
+          copy target\release\retract-qt.exe Retract
+          copy LICENSE Retract
+          # Copies the parts of Qt that the QML files use.
+          windeployqt --release --compiler-runtime --qmldir crates\qt\qml Retract\retract-qt.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # The icons are SVG files. The tool can miss this plugin, because our
+          # program does not use it directly.
+          mkdir -Force Retract\imageformats
+          copy "$env:QT_ROOT_DIR\plugins\imageformats\qsvg.dll" Retract\imageformats
+          copy "$env:QT_ROOT_DIR\bin\Qt6Svg.dll" Retract
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Retract-Windows
+          path: Retract
+          if-no-files-found: error
+
+      # This is the last step, so that you get the zip file also if a test fails.
+      - name: Test
+        run: cargo test --locked -p retract-core -p retract-qt
+        env:
+          QMAKE: ${{ env.QT_ROOT_DIR }}\bin\qmake.exe
