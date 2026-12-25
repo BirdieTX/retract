@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Retract
+Comment=Take your personal data back from data brokers
+Exec=retract
+Icon=io.github.birdietx.Retract
+Terminal=false
+Categories=Utility;
+Keywords=privacy;data;broker;delete;email;
+StartupNotify=true

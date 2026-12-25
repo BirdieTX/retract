@@ -1,5 +1,5 @@
 //! Cargo runs this before it compiles the app. It makes the C++ code that
-//! connects Rust to Qt, and puts the QML files into the program.
+//! connects Rust to Qt, and puts the QML files and the icons into the program.
 
 use cxx_qt_build::{CxxQtBuilder, QmlModule};
 
@@ -16,11 +16,13 @@ fn main() {
         "qml/RequestDialog.qml",
         "qml/MailDialog.qml",
         "qml/AboutDialog.qml",
+        "qml/Icon.qml",
         "qml/ListRow.qml",
         "qml/Hint.qml",
     ]))
     .qt_module("Quick")
     .qt_module("QuickControls2")
+    .qrc("icons.qrc")
     .files(["src/controller.rs"])
     .build();
 }

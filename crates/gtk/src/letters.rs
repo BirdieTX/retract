@@ -59,7 +59,7 @@ pub fn page(context: &Context) -> gtk::Stack {
     );
     stack.add_named(
         &message(
-            "system-search-symbolic",
+            "retract-search-symbolic",
             "Download the broker list first",
             "You can do this on the Brokers page.",
         ),
@@ -175,7 +175,7 @@ impl Page {
         row.set_use_markup(false);
         row.set_title(&letter.broker);
         row.set_subtitle(&format!("{} to {}", letter.kind(), letter.to));
-        row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+        row.add_suffix(&gtk::Image::from_icon_name("retract-next-symbolic"));
         row.set_activatable(true);
         row.connect_activated(glib::clone!(
             #[weak(rename_to = page)]

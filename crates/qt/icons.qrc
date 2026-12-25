@@ -1,0 +1,17 @@
+<!-- The icons that go into the program. The GTK app uses the same files.
+     Qt needs its SVG plugin to show them. On Fedora, this is qt6-qtsvg. -->
+<RCC>
+    <qresource prefix="/icons">
+        <file alias="retract.svg">../../data/icons/io.github.birdietx.Retract.svg</file>
+        <file alias="about.svg">../../data/icons/retract-about-symbolic.svg</file>
+        <file alias="download.svg">../../data/icons/retract-download-symbolic.svg</file>
+        <file alias="error.svg">../../data/icons/retract-error-symbolic.svg</file>
+        <file alias="form.svg">../../data/icons/retract-form-symbolic.svg</file>
+        <file alias="mail.svg">../../data/icons/retract-mail-symbolic.svg</file>
+        <file alias="next.svg">../../data/icons/retract-next-symbolic.svg</file>
+        <file alias="person.svg">../../data/icons/retract-person-symbolic.svg</file>
+        <file alias="refresh.svg">../../data/icons/retract-refresh-symbolic.svg</file>
+        <file alias="search.svg">../../data/icons/retract-search-symbolic.svg</file>
+        <file alias="send.svg">../../data/icons/retract-send-symbolic.svg</file>
+    </qresource>
+</RCC>

@@ -15,12 +15,14 @@ Item {
     Hint {
         anchors.centerIn: parent
         visible: !page.controller.isSetUp
+        icon: "person"
         title: "Enter your details first"
         text: "A form needs your name, your email address, and the place where you live."
     }
     Hint {
         anchors.centerIn: parent
         visible: page.controller.isSetUp && !page.controller.hasBrokers
+        icon: "search"
         title: "Download the broker list first"
         text: "You can do this on the Brokers page."
     }
@@ -69,6 +71,7 @@ Item {
                     title: modelData.title
                     subtitle: modelData.website
                     onClicked: page.opened(modelData)
+                    Icon { name: "next" }
                 }
             }
         }

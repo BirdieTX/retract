@@ -21,6 +21,7 @@ Item {
     Hint {
         anchors.centerIn: parent
         visible: !page.controller.hasBrokers && !page.controller.downloading
+        icon: "download"
         title: "No broker list"
         text: "The list comes from public registries. Retract sends none of your details."
         buttonText: "Download the list"
@@ -61,6 +62,10 @@ Item {
             }
             Button {
                 text: "Update the list"
+                icon.source: "qrc:/icons/refresh.svg"
+                icon.width: 16
+                icon.height: 16
+                icon.color: palette.buttonText
                 onClicked: page.controller.downloadBrokers()
             }
         }

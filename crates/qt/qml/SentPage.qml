@@ -36,6 +36,7 @@ Item {
     Hint {
         anchors.centerIn: parent
         visible: page.sent.length === 0 && page.removed.length === 0
+        icon: "send"
         title: "No sent requests"
         text: "After you send an email, it moves to this page."
     }
@@ -130,6 +131,7 @@ Item {
                             title: modelData.title
                             subtitle: page.subtitle(modelData)
                             onClicked: page.opened(modelData, false)
+                            Icon { name: "next" }
                         }
                     }
                 }
@@ -159,6 +161,7 @@ Item {
                             // A removed request has no deadline.
                             subtitle: modelData.status
                             onClicked: page.opened(modelData, true)
+                            Icon { name: "next" }
                         }
                     }
                 }

@@ -185,7 +185,7 @@ impl Page {
             subtitle(&request)
         };
         let row = plain_row(&request.broker, &text);
-        row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+        row.add_suffix(&gtk::Image::from_icon_name("retract-next-symbolic"));
         row.set_activatable(true);
         row.connect_activated(glib::clone!(
             #[weak(rename_to = page)]

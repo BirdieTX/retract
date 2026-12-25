@@ -1,12 +1,20 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <gresources>
-  <!-- GTK looks for icons in this path by itself, because it agrees with the
+  <!-- GTK looks for icons in these paths by itself, because they agree with the
        application ID. -->
   <gresource prefix="/io/github/birdietx/Retract/icons/scalable/actions">
     <file preprocess="xml-stripblanks">retract-about-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">retract-download-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">retract-error-symbolic.svg</file>
     <file preprocess="xml-stripblanks">retract-form-symbolic.svg</file>
     <file preprocess="xml-stripblanks">retract-mail-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">retract-next-symbolic.svg</file>
     <file preprocess="xml-stripblanks">retract-person-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">retract-refresh-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">retract-search-symbolic.svg</file>
     <file preprocess="xml-stripblanks">retract-send-symbolic.svg</file>
+  </gresource>
+  <gresource prefix="/io/github/birdietx/Retract/icons/scalable/apps">
+    <file preprocess="xml-stripblanks">io.github.birdietx.Retract.svg</file>
   </gresource>
 </gresources>

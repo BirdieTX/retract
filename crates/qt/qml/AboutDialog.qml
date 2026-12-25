@@ -21,13 +21,20 @@ Dialog {
         anchors.fill: parent
         spacing: 12
 
+        Image {
+            Layout.alignment: Qt.AlignHCenter
+            source: "qrc:/icons/retract.svg"
+            sourceSize: Qt.size(96, 96)
+        }
         Label {
+            Layout.alignment: Qt.AlignHCenter
             text: "Retract " + Qt.application.version
             font.bold: true
             font.pointSize: Qt.application.font.pointSize * 1.4
         }
         Label {
             Layout.fillWidth: true
+            horizontalAlignment: Text.AlignHCenter
             text: "Take your personal data back from data brokers.\nBy BirdieTX. Apache License 2.0."
             wrapMode: Text.Wrap
         }

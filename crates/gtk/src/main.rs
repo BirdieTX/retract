@@ -30,6 +30,8 @@ fn main() -> glib::ExitCode {
     let app = adw::Application::builder()
         .application_id(retract_core::APP_ID)
         .build();
+    // Wayland desktops take this icon from the .desktop file. X11 uses this one.
+    app.connect_startup(|_| gtk::Window::set_default_icon_name(retract_core::APP_ID));
     app.connect_activate(window::present);
     app.run()
 }

@@ -47,6 +47,17 @@ ApplicationWindow {
         }
     }
 
+    component PageButton: TabButton {
+        // The name of a file in `icons.qrc`.
+        required property string name
+        icon.source: "qrc:/icons/" + name + ".svg"
+        icon.width: 16
+        icon.height: 16
+        // Without this, some styles show the black of the file, also on a dark
+        // background.
+        icon.color: palette.buttonText
+    }
+
     Component.onCompleted: app.start()
 
     BusyIndicator {
@@ -57,6 +68,7 @@ ApplicationWindow {
     Hint {
         anchors.centerIn: parent
         visible: app.phase === "error"
+        icon: "error"
         title: "Retract cannot continue"
         text: app.errorText
         buttonText: "Try again"
@@ -73,14 +85,18 @@ ApplicationWindow {
             TabBar {
                 id: tabs
                 Layout.fillWidth: true
-                TabButton { text: "Your details" }
-                TabButton { text: "Brokers" }
-                TabButton { text: "Emails" }
-                TabButton { text: "Forms" }
-                TabButton { text: "Sent" }
+                PageButton { text: "Your details"; name: "person" }
+                PageButton { text: "Brokers"; name: "search" }
+                PageButton { text: "Emails"; name: "mail" }
+                PageButton { text: "Forms"; name: "form" }
+                PageButton { text: "Sent"; name: "send" }
             }
             ToolButton {
                 text: "About"
+                icon.source: "qrc:/icons/about.svg"
+                icon.width: 16
+                icon.height: 16
+                icon.color: palette.buttonText
                 onClicked: aboutDialog.open()
             }
         }

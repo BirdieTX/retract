@@ -50,7 +50,7 @@ pub fn page(context: &Context) -> gtk::Stack {
     );
     stack.add_named(
         &letters::message(
-            "system-search-symbolic",
+            "retract-search-symbolic",
             "Download the broker list first",
             "You can do this on the Brokers page.",
         ),
@@ -141,7 +141,7 @@ impl Page {
 
     fn row(self: &Rc<Self>, form: Form) -> adw::ActionRow {
         let row = sent::plain_row(&form.broker, form.website());
-        row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+        row.add_suffix(&gtk::Image::from_icon_name("retract-next-symbolic"));
         row.set_activatable(true);
         row.connect_activated(glib::clone!(
             #[weak(rename_to = page)]

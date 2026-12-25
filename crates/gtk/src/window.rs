@@ -87,7 +87,7 @@ pub fn show_error(window: &adw::ApplicationWindow, error: &Error) {
     ));
 
     let page = adw::StatusPage::builder()
-        .icon_name("dialog-error-symbolic")
+        .icon_name("retract-error-symbolic")
         .title("Retract cannot continue")
         // The description uses markup, so change "&" and "<" in the error.
         .description(glib::markup_escape_text(&error.to_string()))
@@ -115,7 +115,7 @@ fn show_pages(window: &adw::ApplicationWindow, start: Start) {
         &brokers::page(&context, start.status.brokers_known > 0),
         Some("brokers"),
         "Brokers",
-        "system-search-symbolic",
+        "retract-search-symbolic",
     );
     pages.add_titled_with_icon(
         &letters::page(&context),
@@ -180,6 +180,7 @@ fn about_button() -> gtk::Button {
     button.connect_clicked(|button| {
         let about = adw::AboutDialog::builder()
             .application_name("Retract")
+            .application_icon(retract_core::APP_ID)
             .version(env!("CARGO_PKG_VERSION"))
             .developer_name("BirdieTX")
             .comments("Take your personal data back from data brokers.")

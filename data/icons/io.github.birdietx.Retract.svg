@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- The back of the pocket. -->
+  <path fill="#1a5fb4" d="M20 50h88a8 8 0 0 1 8 8v46a12 12 0 0 1-12 12H24a12 12 0 0 1-12-12V58a8 8 0 0 1 8-8z"/>
+  <!-- The card with the personal data. -->
+  <path fill="#c0bfbc" d="M34 8h60a10 10 0 0 1 10 10v70H24V18A10 10 0 0 1 34 8z"/>
+  <path fill="#ffffff" d="M34 10h60a8 8 0 0 1 8 8v70H26V18a8 8 0 0 1 8-8z"/>
+  <circle cx="46" cy="29" r="8" fill="#3584e4"/>
+  <path fill="#3584e4" d="M32 53v-3a10 10 0 0 1 10-10h8a10 10 0 0 1 10 10v3z"/>
+  <path fill="none" stroke="#9a9996" stroke-width="6" stroke-linecap="round" d="M71 26h20M71 38h20M71 50h12"/>
+  <!-- The front of the pocket, and the arrow that pulls the card in. -->
+  <path fill="#1c71d8" d="M12 62h104v42a12 12 0 0 1-12 12H24a12 12 0 0 1-12-12z"/>
+  <path fill="#3584e4" d="M12 62h104v38a12 12 0 0 1-12 12H24a12 12 0 0 1-12-12z"/>
+  <path fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" d="M64 72v28M51 88l13 13 13-13"/>
+</svg>

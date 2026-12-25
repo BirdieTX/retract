@@ -89,7 +89,7 @@ fn empty_view(page: &Rc<Page>) -> adw::StatusPage {
         .build();
     connect_download(&button, page);
     adw::StatusPage::builder()
-        .icon_name("folder-download-symbolic")
+        .icon_name("retract-download-symbolic")
         .title("No broker list")
         .description("The list comes from public registries. Retract sends none of your details.")
         .child(&button)
@@ -111,7 +111,7 @@ fn downloading_view() -> adw::StatusPage {
 
 fn list_view(page: &Rc<Page>) -> gtk::Box {
     let update = gtk::Button::builder()
-        .icon_name("view-refresh-symbolic")
+        .icon_name("retract-refresh-symbolic")
         .tooltip_text("Download the list again")
         .build();
     connect_download(&update, page);
