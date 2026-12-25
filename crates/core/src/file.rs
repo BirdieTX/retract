@@ -41,7 +41,9 @@ fn problem(error: io::Error) -> Error {
 }
 
 fn lock(path: &Path) -> Result<File> {
-    let file = private(OpenOptions::new().append(true).create(true))
+    // Windows does not lock a file that is open only for "append", so ask for
+    // "read" too.
+    let file = private(OpenOptions::new().read(true).append(true).create(true))
         .open(path)
         .map_err(problem)?;
     let end = Instant::now() + Duration::from_secs(10);

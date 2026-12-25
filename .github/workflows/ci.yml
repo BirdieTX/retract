@@ -12,7 +12,7 @@ jobs:
     steps:
       - name: Install dependencies
         run: dnf install -y git-core cargo clippy rustfmt python3 gcc-c++ gtk4-devel libadwaita-devel qt6-qtbase-devel qt6-qtdeclarative-devel
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked

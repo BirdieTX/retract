@@ -13,7 +13,7 @@ jobs:
     # Qt for Windows is built with Visual Studio 2022, and this image has it.
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Update Rust
         run: rustup update stable && rustup default stable
       - uses: jurplel/install-qt-action@v4
@@ -40,7 +40,7 @@ jobs:
           copy "$env:QT_ROOT_DIR\plugins\imageformats\qsvg.dll" Retract\imageformats
           copy "$env:QT_ROOT_DIR\bin\Qt6Svg.dll" Retract
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: Retract-Windows
           path: Retract
@@ -48,6 +48,6 @@ jobs:
 
       # This is the last step, so that you get the zip file also if a test fails.
       - name: Test
-        run: cargo test --locked -p retract-core -p retract-qt
+        run: cargo test --locked --no-fail-fast -p retract-core -p retract-qt
         env:
           QMAKE: ${{ env.QT_ROOT_DIR }}\bin\qmake.exe

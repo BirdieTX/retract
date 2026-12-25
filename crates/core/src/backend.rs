@@ -571,7 +571,7 @@ class Server:
     def login(self, user, password):
         if password != 'good': raise smtplib.SMTPAuthenticationError(535, b'no')
     def send_message(self, message):
-        with open(os.path.join(os.environ['FDB_HOME'], 'mails'), 'a') as mails:
+        with open(os.path.join(os.environ['FDB_HOME'], 'mails'), 'a', newline='') as mails:
             mails.write(' '.join([self.host, message['From'], message['To']]) + '\n')
         if message['To'] == os.environ.get('NO_SUCH'): return {message['To']: (550, b'unknown')}
 smtplib.SMTP = smtplib.SMTP_SSL = Server
