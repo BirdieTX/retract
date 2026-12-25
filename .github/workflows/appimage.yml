@@ -1,0 +1,94 @@
+# Builds the Qt app as an AppImage: one file that runs on most Linux systems.
+# There are two ways to start it:
+#
+# * By hand, for a test: Actions > AppImage > Run workflow. The file is then at
+#   the bottom of the page of that run.
+# * With a version tag, for example "v0.8.1". This also puts the file on the
+#   page of that release, but only if all tests pass.
+
+name: AppImage
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # An AppImage does not run on systems that are older than the one that built
+    # it. So do not use "ubuntu-latest" here, because that changes.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Compare the tag with the version in Cargo.toml
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          if [[ "v$version" != "$GITHUB_REF_NAME" ]]; then
+            echo "The tag is $GITHUB_REF_NAME, but Cargo.toml has $version"
+            exit 1
+          fi
+      - name: Update Rust
+        run: rustup update stable && rustup default stable
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y patchelf xvfb libgl-dev libegl-dev libfontconfig1 \
+            libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+            libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 \
+            libwayland-client0 libwayland-cursor0 libwayland-egl1
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.8.3"
+          arch: linux_gcc_64
+
+      - name: Build
+        run: |
+          export QMAKE="$QT_ROOT_DIR/bin/qmake"
+          cargo build --release --locked --bin retract-qt
+          packaging/appimage.sh out
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Retract-AppImage
+          path: out
+          if-no-files-found: error
+
+      # These are the last steps, so that you get the file also if a test fails.
+      - name: Test
+        run: |
+          export QMAKE="$QT_ROOT_DIR/bin/qmake"
+          cargo test --locked --no-fail-fast -p retract-core -p retract-qt
+      - name: Start the AppImage
+        run: |
+          # "timeout" gives 124 if the app still runs after 20 seconds.
+          code=0
+          env -u LD_LIBRARY_PATH -u QT_PLUGIN_PATH -u QML2_IMPORT_PATH \
+            APPIMAGE_EXTRACT_AND_RUN=1 QT_QUICK_BACKEND=software \
+            xvfb-run --auto-servernum timeout 20 out/*.AppImage || code=$?
+          [[ "$code" == 124 ]]
+
+  release:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # To add a file to the release.
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: Retract-AppImage
+      - name: Put the AppImage on the release page
+        run: |
+          # You can write the release page before or after this step.
+          gh release view "$TAG" > /dev/null 2>&1 ||
+            gh release create "$TAG" --verify-tag --prerelease --title "Retract $TAG" --generate-notes ||
+            gh release view "$TAG" > /dev/null # The Windows workflow made it.
+          gh release upload "$TAG" Retract-*.AppImage --clobber

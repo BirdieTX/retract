@@ -1,0 +1,23 @@
+Retract uses the Apache License 2.0. See the file LICENSE.
+
+This AppImage also contains programs and libraries from other people:
+
+Qt 6.8.3
+    Copyright The Qt Company Ltd. and other contributors.
+    License: GNU Lesser General Public License, version 3. See LGPL-3.0.txt and
+    GPL-3.0.txt.
+    Retract does not change Qt. You can replace the Qt files (usr/lib/libQt6*
+    and the folders usr/plugins and usr/qml) with your own version of Qt 6: run
+    this file with --appimage-extract, change the files, then start AppRun.
+    Source code: https://download.qt.io/archive/qt/6.8/6.8.3/
+
+f*ck_data_brokers
+    License: MIT. Click "About" in Retract to read it.
+    Source code: https://github.com/gary23w/f-ck_data_brokers
+
+Rust libraries
+    Licenses: see the folder rust.
+
+Libraries from Ubuntu
+    Licenses: see usr/share/doc.
+    Source code: https://packages.ubuntu.com/

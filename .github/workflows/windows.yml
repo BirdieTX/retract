@@ -125,5 +125,6 @@ jobs:
           zip -qr "$file" Retract
           # You can write the release page before or after this step.
           gh release view "$TAG" > /dev/null 2>&1 ||
-            gh release create "$TAG" --verify-tag --prerelease --title "Retract $TAG" --generate-notes
+            gh release create "$TAG" --verify-tag --prerelease --title "Retract $TAG" --generate-notes ||
+            gh release view "$TAG" > /dev/null # The AppImage workflow made it.
           gh release upload "$TAG" "$file" --clobber
