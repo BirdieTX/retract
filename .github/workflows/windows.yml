@@ -32,8 +32,14 @@ jobs:
           copy target\release\retract-qt.exe Retract
           copy LICENSE Retract
           # Copies the parts of Qt that the QML files use.
-          windeployqt --release --compiler-runtime --qmldir crates\qt\qml Retract\retract-qt.exe
+          windeployqt --release --no-compiler-runtime --qmldir crates\qt\qml Retract\retract-qt.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # The Microsoft C++ library. With it, the user does not have to install
+          # anything from Microsoft.
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -property installationPath
+          copy "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT\*.dll" Retract
+          if (!(Test-Path Retract\vcruntime140.dll)) { throw "The C++ library is missing" }
           # The icons are SVG files. The tool can miss this plugin, because our
           # program does not use it directly.
           mkdir -Force Retract\imageformats

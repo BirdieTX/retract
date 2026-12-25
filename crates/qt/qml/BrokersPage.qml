@@ -62,10 +62,10 @@ Item {
             }
             Button {
                 text: "Update the list"
-                icon.source: "qrc:/icons/refresh.svg"
+                icon.source: (ApplicationWindow.window?.iconFolder ?? "qrc:/icons/dark/") + "refresh.svg"
                 icon.width: 16
                 icon.height: 16
-                icon.color: palette.buttonText
+                icon.color: "transparent" // Keeps the color of the file.
                 onClicked: page.controller.downloadBrokers()
             }
         }

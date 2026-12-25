@@ -15,6 +15,10 @@ ApplicationWindow {
     minimumHeight: 420
     visible: true
 
+    // Each icon is there for a dark and a light background. See `build.rs`.
+    readonly property string iconFolder: palette.window.hslLightness < 0.5 ? "qrc:/icons/light/"
+                                                                          : "qrc:/icons/dark/"
+
     // The object from src/controller.rs. Each page gets it as `controller`.
     Controller {
         id: app
@@ -48,14 +52,12 @@ ApplicationWindow {
     }
 
     component PageButton: TabButton {
-        // The name of a file in `icons.qrc`.
+        // The name of an icon in `build.rs`.
         required property string name
-        icon.source: "qrc:/icons/" + name + ".svg"
+        icon.source: window.iconFolder + name + ".svg"
         icon.width: 16
         icon.height: 16
-        // Without this, some styles show the black of the file, also on a dark
-        // background.
-        icon.color: palette.buttonText
+        icon.color: "transparent" // Keeps the color of the file.
     }
 
     Component.onCompleted: app.start()
@@ -93,10 +95,10 @@ ApplicationWindow {
             }
             ToolButton {
                 text: "About"
-                icon.source: "qrc:/icons/about.svg"
+                icon.source: window.iconFolder + "about.svg"
                 icon.width: 16
                 icon.height: 16
-                icon.color: palette.buttonText
+                icon.color: "transparent"
                 onClicked: aboutDialog.open()
             }
         }
