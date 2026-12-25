@@ -9,6 +9,7 @@
 //! * [`rpc`] sends one JSON message and reads one JSON answer.
 //! * [`status`], [`details`], [`brokers`], [`letters`] and [`requests`] have
 //!   the data types.
+//! * [`mail`] keeps the mail password in the password manager of the system.
 //! * [`places`] lists the places that the user can select.
 //! * [`error`] lists everything that can go wrong.
 
@@ -19,6 +20,7 @@ pub mod details;
 pub mod error;
 mod file;
 pub mod letters;
+pub mod mail;
 pub mod places;
 pub mod requests;
 pub mod rpc;
@@ -30,7 +32,8 @@ pub use brokers::{Broker, Download, SearchResult};
 pub use details::Details;
 pub use error::{Error, Result};
 pub use letters::Letter;
-pub use requests::{Complaint, LateCheck, Reply, Request};
+pub use mail::{MailInfo, Provider};
+pub use requests::{Complaint, FoundReply, LateCheck, Reply, Request};
 pub use status::Status;
 
 /// The application ID. The Qt frontend will add `.Qt`.

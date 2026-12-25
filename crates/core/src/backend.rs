@@ -12,7 +12,8 @@ use crate::brokers::{Download, SearchResult};
 use crate::details::Details;
 use crate::error::{Error, Result};
 use crate::letters::Letter;
-use crate::requests::{LateCheck, Reply, Request};
+use crate::mail::{MailAccount, MailInfo, Provider};
+use crate::requests::{FoundReply, LateCheck, Reply, Request};
 use crate::rpc::Client;
 use crate::state::{self, StateFile};
 use crate::status::Status;
@@ -26,7 +27,7 @@ const BACKEND_DIR: &str = "RETRACT_BACKEND_DIR";
 /// Which records the tool uses.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Mode {
-    /// Separate records in `data_dir`. Retract cannot use mail in this mode.
+    /// Separate records in `data_dir`. Retract cannot send mail in this mode.
     Test { data_dir: PathBuf },
     /// The real records of the user.
     Real,
@@ -74,12 +75,22 @@ pub struct Backend {
     // `Option`, so that `drop` can take the client out and close its pipes.
     client: Option<Client<BufReader<ChildStdout>, ChildStdin>>,
     mode: Mode,
+    /// The mail account that this Python process has. We get it from the
+    /// password manager only when the user wants to use mail.
+    account: Option<MailAccount>,
 }
 
 impl Backend {
     pub fn start(mode: Mode) -> Result<Self> {
+        Self::start_with(mode, None)
+    }
+
+    fn start_with(mode: Mode, account: Option<MailAccount>) -> Result<Self> {
         let mut command = command()?;
         apply_mode(&mut command, &mode);
+        if let Some(account) = &account {
+            apply_account(&mut command, &mode, account);
+        }
 
         let mut child = command
             .arg("mcp")
@@ -100,9 +111,18 @@ impl Backend {
             child,
             client: Some(Client::new(BufReader::new(stdout), stdin)),
             mode,
+            account,
         };
         backend.client().initialize()?;
         Ok(backend)
+    }
+
+    /// Starts Python again with a different mail account. The tool reads the
+    /// password only from its environment, and that cannot change later.
+    fn restart_with(&mut self, account: Option<MailAccount>) -> Result<()> {
+        // The old value goes out of scope here, and `drop` stops the old Python.
+        *self = Self::start_with(self.mode.clone(), account)?;
+        Ok(())
     }
 
     /// Where things stand: the user, the brokers and the requests.
@@ -128,7 +148,81 @@ impl Backend {
     /// Saves the details. The tool checks them and can refuse them.
     pub fn save_details(&mut self, details: &Details) -> Result<()> {
         self.call("fdb_setup", details.to_arguments())?;
+        // A password is only for one address. Do not use it for a new one.
+        if self
+            .account
+            .as_ref()
+            .is_some_and(|account| !account.email.eq_ignore_ascii_case(details.email.trim()))
+        {
+            self.restart_with(None)?;
+        }
         Ok(())
+    }
+
+    /// The email address of the user, and if Retract has its password.
+    pub fn mail_info(&self) -> Result<MailInfo> {
+        let email = self.email()?;
+        Ok(MailInfo {
+            provider: Provider::of(&email),
+            connected: MailAccount::load(&email)?.is_some(),
+            email,
+        })
+    }
+
+    /// Connects to the mailbox. If that works, this saves the password in the
+    /// password manager. The connection also reads the replies that are there.
+    pub fn connect_mail(
+        &mut self,
+        password: &str,
+        smtp: &str,
+        imap: &str,
+    ) -> Result<Vec<FoundReply>> {
+        let account = MailAccount::new(&self.email()?, password, smtp, imap)?;
+        let old = self.account.take();
+        self.restart_with(Some(account.clone()))?;
+        match self.read_mailbox() {
+            Ok(found) => {
+                account.save()?;
+                Ok(found)
+            }
+            Err(error) => {
+                // Go back to the account that worked before.
+                self.restart_with(old)?;
+                Err(error)
+            }
+        }
+    }
+
+    /// Deletes the password from the password manager.
+    pub fn disconnect_mail(&mut self) -> Result<()> {
+        MailAccount::delete(&self.email()?)?;
+        self.restart_with(None)
+    }
+
+    /// Reads the replies of the brokers from the mailbox and records them. This
+    /// does not change the mailbox, and it does not mark a mail as read.
+    pub fn check_replies(&mut self) -> Result<Vec<FoundReply>> {
+        if self.account.is_none() {
+            match MailAccount::load(&self.email()?)? {
+                Some(account) => self.restart_with(Some(account))?,
+                None => {
+                    return Err(Error::Refused("Connect your email account first.".into()));
+                }
+            }
+        }
+        self.read_mailbox()
+    }
+
+    fn read_mailbox(&mut self) -> Result<Vec<FoundReply>> {
+        let mut answer = self.call("fdb_check_inbox", json!({}))?;
+        Ok(serde_json::from_value(answer["replies"].take())?)
+    }
+
+    fn email(&self) -> Result<String> {
+        match self.details()? {
+            Some(details) => Ok(details.email),
+            None => Err(Error::Refused("Enter your details first.".into())),
+        }
     }
 
     /// Downloads the broker list. This can take a minute, so do not call it
@@ -239,7 +333,7 @@ impl Backend {
     /// Every request goes through this function. It is private, so a
     /// frontend cannot go around the test mode check.
     fn call(&mut self, tool: &str, arguments: Value) -> Result<Value> {
-        if matches!(self.mode, Mode::Test { .. }) && uses_mail(tool, &arguments) {
+        if matches!(self.mode, Mode::Test { .. }) && sends_mail(tool, &arguments) {
             return Err(Error::BlockedInTestMode(tool.to_string()));
         }
         self.client().call_tool(tool, arguments)
@@ -305,12 +399,29 @@ fn apply_mode(command: &mut Command, mode: &Mode) {
     }
 }
 
-/// True for the requests that send mail or read the mailbox.
-fn uses_mail(tool: &str, arguments: &Value) -> bool {
+/// Gives the mail account to the tool.
+fn apply_account(command: &mut Command, mode: &Mode, account: &MailAccount) {
+    command
+        .env("FDB_IMAP_HOST", &account.imap)
+        .env("FDB_IMAP_PASS", &account.password);
+    match mode {
+        Mode::Real => command
+            .env("FDB_SMTP_HOST", &account.smtp)
+            .env("FDB_SMTP_PASS", &account.password),
+        // In test mode, the tool gets a server for sending that does not exist
+        // and a false password. `sends_mail` already blocks a send. This makes
+        // sure that a mistake there cannot send a mail to a broker.
+        Mode::Test { .. } => command
+            .env("FDB_SMTP_HOST", "127.0.0.1:1")
+            .env("FDB_SMTP_PASS", "not-available-in-test-mode"),
+    };
+}
+
+/// True for the requests that send mail.
+fn sends_mail(tool: &str, arguments: &Value) -> bool {
     match tool {
-        "fdb_send" | "fdb_check_inbox" => true,
+        "fdb_send" => true,
         "fdb_optout_all" => arguments["action"] == "send",
-        "fdb_routine" => !arguments["read_inbox"].is_null(),
         _ => false,
     }
 }
@@ -320,18 +431,44 @@ mod tests {
     use super::*;
 
     #[test]
-    fn knows_which_requests_use_mail() {
-        assert!(uses_mail("fdb_send", &json!({})));
-        assert!(uses_mail("fdb_check_inbox", &json!({})));
-        assert!(uses_mail("fdb_optout_all", &json!({ "action": "send" })));
-        assert!(uses_mail("fdb_routine", &json!({ "read_inbox": "yes" })));
-
-        assert!(!uses_mail("fdb_status", &json!({})));
-        assert!(!uses_mail(
+    fn knows_which_requests_send_mail() {
+        assert!(sends_mail("fdb_send", &json!({})));
+        assert!(sends_mail("fdb_optout_all", &json!({ "action": "send" })));
+        assert!(!sends_mail(
             "fdb_optout_all",
             &json!({ "action": "preview" })
         ));
-        assert!(!uses_mail("fdb_routine", &json!({})));
+        assert!(!sends_mail("fdb_check_inbox", &json!({})));
+    }
+
+    #[test]
+    fn test_mode_never_has_the_real_sending_server() {
+        let account = MailAccount::new("me@gmail.com", "secret", "", "")
+            .ok()
+            .unwrap();
+        let values = |mode: &Mode| {
+            let mut command = Command::new("example");
+            apply_account(&mut command, mode, &account);
+            let get = |name: &str| {
+                let (_, value) = command.get_envs().find(|(n, _)| *n == name).unwrap();
+                value.unwrap().to_str().unwrap().to_string()
+            };
+            [
+                get("FDB_SMTP_HOST"),
+                get("FDB_SMTP_PASS"),
+                get("FDB_IMAP_PASS"),
+            ]
+        };
+        let data_dir = PathBuf::from("/tmp/example");
+        let [host, password, reading] = values(&Mode::Test { data_dir });
+        assert_eq!(host, "127.0.0.1:1");
+        assert_ne!(password, "secret");
+        assert_eq!(reading, "secret");
+        let [host, password, _] = values(&Mode::Real);
+        assert_eq!(
+            (host.as_str(), password.as_str()),
+            ("smtp.gmail.com", "secret")
+        );
     }
 
     #[test]

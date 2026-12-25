@@ -4,16 +4,19 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk::glib;
-use retract_core::{Complaint, Request};
+use retract_core::{Complaint, FoundReply, Request};
 
 use crate::context::Context;
-use crate::request;
+use crate::{mail, request};
 
 pub struct Page {
     pub context: Context,
     /// Shows one of the children below by its name.
     stack: gtk::Stack,
     check: gtk::Button,
+    check_mail: gtk::Button,
+    replies: adw::PreferencesGroup,
+    reply_list: gtk::ListBox,
     complaints: adw::PreferencesGroup,
     complaint_list: gtk::ListBox,
     requests: adw::PreferencesGroup,
@@ -34,6 +37,15 @@ pub fn page(context: &Context) -> gtk::Stack {
             .label("Check")
             .valign(gtk::Align::Center)
             .build(),
+        check_mail: gtk::Button::builder()
+            .label("Check")
+            .valign(gtk::Align::Center)
+            .build(),
+        replies: adw::PreferencesGroup::builder()
+            .title("New replies")
+            .visible(false)
+            .build(),
+        reply_list: list(),
         complaints: adw::PreferencesGroup::builder()
             .title("You can complain about these brokers")
             .visible(false)
@@ -49,6 +61,7 @@ pub fn page(context: &Context) -> gtk::Stack {
             .build(),
         removed_list: list(),
     });
+    page.replies.add(&page.reply_list);
     page.complaints.add(&page.complaint_list);
     page.requests.add(&page.request_list);
     page.removed.add(&page.removed_list);
@@ -95,13 +108,43 @@ fn requests_view(page: &Rc<Page>) -> adw::PreferencesPage {
     row.add_suffix(&page.check);
     let late = adw::PreferencesGroup::new();
     late.add(&row);
+    late.add(&mail_row(page));
 
     let view = adw::PreferencesPage::new();
     view.add(&late);
+    view.add(&page.replies);
     view.add(&page.complaints);
     view.add(&page.requests);
     view.add(&page.removed);
     view
+}
+
+fn mail_row(page: &Rc<Page>) -> adw::ActionRow {
+    page.check_mail.connect_clicked(glib::clone!(
+        #[weak]
+        page,
+        move |_| {
+            glib::spawn_future_local(async move { page.check_replies().await });
+        }
+    ));
+    let account = gtk::Button::builder()
+        .icon_name("emblem-system-symbolic")
+        .tooltip_text("Email account")
+        .valign(gtk::Align::Center)
+        .css_classes(["flat"])
+        .build();
+    account.connect_clicked(glib::clone!(
+        #[weak]
+        page,
+        move |button| mail::present(button, &page)
+    ));
+    let row = adw::ActionRow::builder()
+        .title("Replies by email")
+        .subtitle("Reads the replies of the brokers from your mailbox")
+        .build();
+    row.add_suffix(&account);
+    row.add_suffix(&page.check_mail);
+    row
 }
 
 pub fn start_refresh(page: &Rc<Page>) {
@@ -178,6 +221,36 @@ impl Page {
             Err(error) => return self.context.show_error(&error),
         }
         self.refresh().await;
+    }
+
+    async fn check_replies(self: Rc<Self>) {
+        self.check_mail.set_sensitive(false);
+        let result = self.context.run(|b| b.check_replies()).await;
+        self.check_mail.set_sensitive(true);
+        match result {
+            Ok(found) => self.show_replies(&found),
+            Err(error) => return self.context.show_error(&error),
+        }
+        self.refresh().await;
+    }
+
+    pub fn show_replies(&self, found: &[FoundReply]) {
+        self.context.toast(&match found.len() {
+            0 => "No new replies".to_string(),
+            1 => "1 new reply".to_string(),
+            count => format!("{count} new replies"),
+        });
+        self.replies.set_visible(!found.is_empty());
+        self.reply_list.remove_all();
+        for item in found {
+            let mut text = item.reply.text();
+            if item.reply.has_answer() {
+                text.push_str("\nThere is an answer for you to send on the Emails page.");
+            }
+            let row = plain_row(&item.broker, &text);
+            row.set_subtitle_selectable(true);
+            self.reply_list.append(&row);
+        }
     }
 
     fn show_complaints(&self, complaints: &[Complaint]) {

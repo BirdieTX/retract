@@ -91,6 +91,15 @@ impl Reply {
     }
 }
 
+/// A reply that the tool found in the mailbox. The tool already recorded it.
+#[derive(Debug, Clone, Deserialize)]
+pub struct FoundReply {
+    pub broker: String,
+    /// `flatten` reads the fields of the reply from the same JSON object.
+    #[serde(flatten)]
+    pub reply: Reply,
+}
+
 /// The result of a check for late answers.
 #[derive(Debug, Clone, Deserialize)]
 pub struct LateCheck {

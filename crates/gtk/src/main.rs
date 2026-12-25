@@ -5,6 +5,7 @@
 //! * `brokers` is the "Brokers" page.
 //! * `letters` is the "Emails" page, and `letter` shows one letter.
 //! * `sent` is the "Sent" page, and `request` shows one request.
+//! * `mail` is the "Email account" dialog.
 //! * `context` has the parts that the pages share.
 
 mod brokers;
@@ -12,6 +13,7 @@ mod context;
 mod details;
 mod letter;
 mod letters;
+mod mail;
 mod request;
 mod sent;
 mod window;

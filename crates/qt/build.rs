@@ -12,6 +12,7 @@ fn main() {
         "qml/SentPage.qml",
         "qml/EmailDialog.qml",
         "qml/RequestDialog.qml",
+        "qml/MailDialog.qml",
         "qml/AboutDialog.qml",
         "qml/ListRow.qml",
         "qml/Hint.qml",

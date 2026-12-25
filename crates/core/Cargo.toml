@@ -16,6 +16,7 @@ name = "retract-status"
 path = "src/bin/status.rs"
 
 [dependencies]
+keyring.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 zip.workspace = true

@@ -12,6 +12,7 @@ Item {
     readonly property var sent: JSON.parse(controller.sent)
     readonly property var removed: JSON.parse(controller.removed)
     readonly property var complaints: JSON.parse(controller.complaints)
+    readonly property var replies: JSON.parse(controller.replies)
     signal opened(var request, bool isRemoved)
 
     function subtitle(request) {
@@ -19,6 +20,17 @@ Item {
             return request.status
         const date = new Date(request.dueAt * 1000).toLocaleDateString(Qt.locale(), Locale.ShortFormat)
         return request.status + "\n" + (request.late ? "Late since " : "Answer due ") + date
+    }
+
+    // Not a ListRow: the user must be able to copy a web address from it.
+    component CopyText: TextEdit {
+        Layout.fillWidth: true
+        Layout.bottomMargin: 8
+        textFormat: TextEdit.PlainText
+        color: palette.windowText
+        readOnly: true
+        selectByMouse: true
+        wrapMode: TextEdit.Wrap
     }
 
     Hint {
@@ -38,17 +50,54 @@ Item {
             width: scroll.availableWidth
             spacing: 12
 
-            RowLayout {
+            GridLayout {
                 Layout.margins: 12
+                columns: 3
+
                 Label {
                     Layout.fillWidth: true
                     text: "Write a reminder to each broker that did not answer in time"
                     wrapMode: Text.Wrap
                 }
                 Button {
+                    Layout.fillWidth: true
+                    Layout.columnSpan: 2
                     text: "Check for late answers"
                     enabled: !page.controller.busy
                     onClicked: page.controller.checkLate()
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: "Read the replies of the brokers from your mailbox"
+                    wrapMode: Text.Wrap
+                }
+                Button {
+                    text: "Check for replies"
+                    enabled: !page.controller.busy
+                    onClicked: page.controller.checkReplies()
+                }
+                Button {
+                    text: "Email account…"
+                    enabled: !page.controller.busy
+                    onClicked: page.controller.loadMail()
+                }
+            }
+
+            GroupBox {
+                Layout.fillWidth: true
+                Layout.leftMargin: 12
+                Layout.rightMargin: 12
+                visible: page.replies.length > 0
+                title: "New replies: " + page.replies.length
+                ColumnLayout {
+                    anchors.fill: parent
+                    Repeater {
+                        model: page.replies
+                        delegate: CopyText {
+                            required property var modelData
+                            text: modelData.title + "\n" + modelData.subtitle
+                        }
+                    }
                 }
             }
 
@@ -62,18 +111,9 @@ Item {
                     anchors.fill: parent
                     Repeater {
                         model: page.complaints
-                        // Not a ListRow: the user must be able to copy the
-                        // web address from this text.
-                        delegate: TextEdit {
+                        delegate: CopyText {
                             required property var modelData
-                            Layout.fillWidth: true
-                            Layout.bottomMargin: 8
                             text: modelData.title + "\n" + modelData.subtitle
-                            textFormat: TextEdit.PlainText
-                            color: palette.windowText
-                            readOnly: true
-                            selectByMouse: true
-                            wrapMode: TextEdit.Wrap
                         }
                     }
                 }
@@ -124,10 +164,6 @@ Item {
                             // A removed request has no deadline.
                             subtitle: modelData.status
                             onClicked: page.opened(modelData, true)
-                            // If anyone actually ends up reading this, enjoy my fun
-                            // little staircase of closing brackets.
-                            //
-                            // PS; this is Bjarne Stroustrup's fault for making C++.
                         }
                     }
                 }

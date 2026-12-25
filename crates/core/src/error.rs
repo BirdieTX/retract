@@ -17,7 +17,7 @@ pub enum Error {
     BadAnswer(serde_json::Error),
     /// The tool understood the request and refused it. The text is for the user.
     Refused(String),
-    /// Test mode does not let this tool run, because it uses the mailbox.
+    /// Test mode does not let this tool run, because it sends mail.
     BlockedInTestMode(String),
     /// We cannot find a folder for the test data.
     NoDataFolder,
@@ -57,7 +57,10 @@ impl fmt::Display for Error {
             }
             Error::Refused(reason) => write!(f, "{reason}"),
             Error::BlockedInTestMode(tool) => {
-                write!(f, "Test mode does not permit {tool}, because it uses mail.")
+                write!(
+                    f,
+                    "Test mode does not permit {tool}, because it sends mail."
+                )
             }
             Error::NoDataFolder => write!(f, "Cannot find your home folder."),
         }

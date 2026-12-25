@@ -20,6 +20,8 @@ ApplicationWindow {
         id: app
         onMessage: (text, removed) => messageBar.show(text, removed)
         onMailLinkReady: (link) => emailDialog.openLink(link)
+        onMailLoaded: mailDialog.show()
+        onMailConnected: (error) => mailDialog.finish(error)
         onReplyRead: (ok, text) => {
             if (ok)
                 requestDialog.close()
@@ -31,6 +33,7 @@ ApplicationWindow {
             // A dialog must not stay on top of the error view.
             if (phase !== "ready") {
                 emailDialog.close()
+                mailDialog.close()
                 requestDialog.close()
             }
         }
@@ -149,6 +152,10 @@ ApplicationWindow {
     }
     RequestDialog {
         id: requestDialog
+        controller: app
+    }
+    MailDialog {
+        id: mailDialog
         controller: app
     }
     AboutDialog {

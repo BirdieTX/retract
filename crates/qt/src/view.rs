@@ -5,7 +5,9 @@
 //! here or in the QML files, not in `retract-core`.
 
 use retract_core::places::PLACES;
-use retract_core::{Complaint, Details, Letter, Request, SearchResult};
+use retract_core::{
+    Complaint, Details, FoundReply, Letter, MailInfo, Provider, Request, SearchResult,
+};
 use serde_json::{Value, json};
 
 pub fn places() -> Value {
@@ -120,6 +122,29 @@ pub fn complaints(complaints: &[Complaint]) -> Value {
             })
         })
         .collect()
+}
+
+pub fn replies(found: &[FoundReply]) -> Value {
+    found
+        .iter()
+        .map(|item| {
+            let mut text = item.reply.text();
+            if item.reply.has_answer() {
+                text.push_str("\nThere is an answer for you to send on the Emails page.");
+            }
+            json!({ "title": item.broker, "subtitle": text })
+        })
+        .collect()
+}
+
+pub fn mail(info: &MailInfo) -> Value {
+    json!({
+        "email": info.email,
+        "connected": info.connected,
+        "help": info.provider.help(),
+        "possible": info.provider != Provider::Microsoft,
+        "needsServers": info.provider == Provider::Unknown,
+    })
 }
 
 #[cfg(test)]

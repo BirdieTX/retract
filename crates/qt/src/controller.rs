@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
-use retract_core::{Backend, Details, Error, Mode, Result, bundle};
+use retract_core::{Backend, Details, Error, FoundReply, Mode, Result, bundle};
 use serde_json::Value;
 
 use crate::view;
@@ -42,6 +42,8 @@ pub mod qobject {
         #[qproperty(QString, sent)]
         #[qproperty(QString, removed)]
         #[qproperty(QString, complaints)]
+        #[qproperty(QString, replies)]
+        #[qproperty(QString, mail)]
         #[qproperty(QString, backend_version)]
         #[qproperty(QString, backend_license)]
         type Controller = super::ControllerRust;
@@ -99,6 +101,28 @@ pub mod qobject {
         #[qinvokable]
         fn check_late(self: Pin<&mut Self>);
 
+        /// Reads the replies from the mailbox.
+        #[qinvokable]
+        fn check_replies(self: Pin<&mut Self>);
+
+        /// Fills `mail` for the "Email account" dialog. The answer is
+        /// `mail_loaded`.
+        #[qinvokable]
+        fn load_mail(self: Pin<&mut Self>);
+
+        #[qinvokable]
+        fn connect_mail(self: Pin<&mut Self>, password: &QString, smtp: &QString, imap: &QString);
+
+        #[qinvokable]
+        fn disconnect_mail(self: Pin<&mut Self>);
+
+        #[qsignal]
+        fn mail_loaded(self: Pin<&mut Self>);
+
+        /// The result of `connect_mail`. `error` is empty if it worked.
+        #[qsignal]
+        fn mail_connected(self: Pin<&mut Self>, error: QString);
+
         /// A short message. If `removed` is not empty, the message has an
         /// "Undo" button that restores this request.
         #[qsignal]
@@ -131,6 +155,8 @@ pub struct ControllerRust {
     sent: QString,
     removed: QString,
     complaints: QString,
+    replies: QString,
+    mail: QString,
     backend_version: QString,
     backend_license: QString,
     // The fields below are not properties, so QML does not see them.
@@ -160,7 +186,9 @@ impl Default for ControllerRust {
             letters: empty.clone(),
             sent: empty.clone(),
             removed: empty.clone(),
-            complaints: empty,
+            complaints: empty.clone(),
+            replies: empty,
+            mail: QString::from("{}"),
             backend_version: QString::from(bundle::version()),
             backend_license: QString::from(&bundle::license()),
             backend: Arc::default(),
@@ -509,6 +537,89 @@ impl Controller {
                     }
                     Err(error) => controller.show_error(&error),
                 }
+            },
+        );
+    }
+
+    pub fn check_replies(mut self: Pin<&mut Self>) {
+        if *self.busy() {
+            return;
+        }
+        self.as_mut().set_busy(true);
+        self.run(
+            |backend| backend.check_replies(),
+            |mut controller, result| {
+                controller.as_mut().set_busy(false);
+                match result {
+                    Ok(found) => controller.show_replies(&found),
+                    Err(error) => controller.show_error(&error),
+                }
+            },
+        );
+    }
+
+    fn show_replies(mut self: Pin<&mut Self>, found: &[FoundReply]) {
+        let message = match found.len() {
+            0 => "No new replies".to_string(),
+            1 => "1 new reply".to_string(),
+            count => format!("{count} new replies"),
+        };
+        self.as_mut()
+            .message(QString::from(&message), QString::default());
+        self.as_mut().set_replies(text(&view::replies(found)));
+        self.refresh();
+    }
+
+    pub fn load_mail(self: Pin<&mut Self>) {
+        self.run(
+            |backend| backend.mail_info(),
+            |mut controller, result| match result {
+                Ok(info) => {
+                    controller.as_mut().set_mail(text(&view::mail(&info)));
+                    controller.mail_loaded();
+                }
+                Err(error) => controller.show_error(&error),
+            },
+        );
+    }
+
+    pub fn connect_mail(
+        mut self: Pin<&mut Self>,
+        password: &QString,
+        smtp: &QString,
+        imap: &QString,
+    ) {
+        if *self.busy() {
+            return;
+        }
+        self.as_mut().set_busy(true);
+        let (password, smtp, imap) = (password.to_string(), smtp.to_string(), imap.to_string());
+        self.run(
+            move |backend| backend.connect_mail(&password, &smtp, &imap),
+            |mut controller, result| {
+                controller.as_mut().set_busy(false);
+                match result {
+                    Ok(found) => {
+                        controller.as_mut().mail_connected(QString::default());
+                        controller.show_replies(&found);
+                    }
+                    Err(error) if !error.is_disconnected() => {
+                        controller.mail_connected(QString::from(&error.to_string()));
+                    }
+                    Err(error) => controller.show_error(&error),
+                }
+            },
+        );
+    }
+
+    pub fn disconnect_mail(self: Pin<&mut Self>) {
+        self.change(
+            |backend| backend.disconnect_mail(),
+            |()| {
+                (
+                    "The password is removed from your computer".into(),
+                    String::new(),
+                )
             },
         );
     }
