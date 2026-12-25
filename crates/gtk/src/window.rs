@@ -182,7 +182,7 @@ fn about_button() -> gtk::Button {
             .application_name("Retract")
             .application_icon(retract_core::APP_ID)
             .version(env!("CARGO_PKG_VERSION"))
-            .developer_name("BirdieTX")
+            .developer_name("Birdie")
             .comments("Take your personal data back from data brokers.")
             .website(env!("CARGO_PKG_REPOSITORY"))
             .license_type(gtk::License::Apache20)

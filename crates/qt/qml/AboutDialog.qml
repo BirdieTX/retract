@@ -35,7 +35,7 @@ Dialog {
         Label {
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
-            text: "Take your personal data back from data brokers.\nBy BirdieTX. Apache License 2.0."
+            text: "Take your personal data back from data brokers.\nBy Birdie. Apache License 2.0."
             wrapMode: Text.Wrap
         }
         // The authors of the back end require that we show their license.

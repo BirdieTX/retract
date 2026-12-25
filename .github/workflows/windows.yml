@@ -1,5 +1,5 @@
 # Builds the Qt app for Windows and gives a zip file with everything that it
-# needs, except Python. Start it by hand: Actions > Windows > Run workflow.
+# needs. Start it by hand: Actions > Windows > Run workflow.
 
 name: Windows
 
@@ -27,6 +27,8 @@ jobs:
           QMAKE: ${{ env.QT_ROOT_DIR }}\bin\qmake.exe
 
       - name: Collect the files
+        env:
+          PYTHON: "3.15.3"
         run: |
           mkdir Retract
           copy target\release\retract-qt.exe Retract
@@ -40,6 +42,15 @@ jobs:
           $vs = & $vswhere -latest -property installationPath
           copy "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT\*.dll" Retract
           if (!(Test-Path Retract\vcruntime140.dll)) { throw "The C++ library is missing" }
+          # Python, from the official NuGet package. We do not need its parts for
+          # developers.
+          nuget install python -Version $env:PYTHON -ExcludeVersion -OutputDirectory nuget
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          copy -Recurse nuget\python\tools Retract\python
+          $unused = "include", "libs", "Scripts", "Lib\site-packages", "Lib\ensurepip", "Lib\idlelib", "Lib\tkinter", "Lib\turtledemo", "Lib\venv"
+          foreach ($folder in $unused) {
+            if (Test-Path "Retract\python\$folder") { rm -Recurse -Force "Retract\python\$folder" }
+          }
           # The icons are SVG files. The tool can miss this plugin, because our
           # program does not use it directly.
           mkdir -Force Retract\imageformats
@@ -53,7 +64,11 @@ jobs:
           if-no-files-found: error
 
       # This is the last step, so that you get the zip file also if a test fails.
+      # The tests use the same Python that is in the zip file.
       - name: Test
-        run: cargo test --locked --no-fail-fast -p retract-core -p retract-qt
+        run: |
+          $env:PATH = "$PWD\Retract\python;$env:PATH"
+          python --version
+          cargo test --locked --no-fail-fast -p retract-core -p retract-qt
         env:
           QMAKE: ${{ env.QT_ROOT_DIR }}\bin\qmake.exe

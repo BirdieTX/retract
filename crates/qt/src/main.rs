@@ -4,6 +4,10 @@
 //! * `view` changes the data from `retract-core` to JSON for QML.
 //! * The `qml` folder contains the window and its pages.
 
+// Without this, Windows opens a black window next to ours. A debug build keeps
+// it, because it shows error messages.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod controller;
 mod view;
 

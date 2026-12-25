@@ -12,6 +12,9 @@ const ICONS: [&str; 10] = [
 ];
 
 fn main() {
+    #[cfg(windows)]
+    windows_details();
+
     CxxQtBuilder::new_qml_module(QmlModule::new("io.github.birdietx.Retract").qml_files([
         "qml/Main.qml",
         "qml/DetailsPage.qml",
@@ -33,6 +36,19 @@ fn main() {
     .qrc(icons())
     .files(["src/controller.rs"])
     .build();
+}
+
+/// Puts the icon and the name into the .exe file.
+#[cfg(windows)]
+fn windows_details() {
+    winresource::WindowsResource::new()
+        // Qt looks for this name, and uses the icon for the window too.
+        .set_icon_with_id("../../data/icons/retract.ico", "IDI_ICON1")
+        .set("ProductName", "Retract")
+        // The Task Manager shows this text.
+        .set("FileDescription", "Retract")
+        .compile()
+        .expect("the resource compiler of Windows works");
 }
 
 /// Makes the list of the icons that go into the program, and gives its path. Qt

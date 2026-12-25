@@ -507,7 +507,15 @@ fn run_script(mut command: Command, script: &str, input: &Value) -> Result<Optio
 
 /// The command that starts Python, before we add the arguments.
 fn python(data_dir: &Path) -> Result<Command> {
-    let mut command = Command::new(if cfg!(windows) { "python" } else { "python3" });
+    let mut command = Command::new(python_program());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW: without this, Windows opens a black window for Python.
+        command.creation_flags(0x0800_0000);
+        // Our window has no console, so there is no place for error messages.
+        command.stderr(Stdio::null());
+    }
     // The tool reads mail passwords and settings from FDB_ variables. Retract
     // has its own settings, so do not let the two mix.
     for (name, _) in env::vars_os() {
@@ -523,6 +531,20 @@ fn python(data_dir: &Path) -> Result<Command> {
         // Windows can use an older text encoding for pipes. We always send UTF-8.
         .env("PYTHONUTF8", "1");
     Ok(command)
+}
+
+/// Linux always has Python. The Windows version of Retract brings its own, in a
+/// folder next to the program.
+fn python_program() -> PathBuf {
+    if cfg!(not(windows)) {
+        return "python3".into();
+    }
+    let own = env::current_exe().map(|path| path.with_file_name("python").join("python.exe"));
+    match own {
+        Ok(own) if own.is_file() => own,
+        // A developer build has no such folder, so use the installed Python.
+        _ => "python".into(),
+    }
 }
 
 /// The folder that contains the Python package.
