@@ -11,6 +11,7 @@ use retract_core::{Backend, Error, Result};
 use crate::window;
 
 /// A clone of this is cheap. All clones use the same back end.
+///
 /// The widgets are weak references: they do not keep the window alive after
 /// the user closes it.
 #[derive(Clone)]
@@ -39,6 +40,7 @@ impl Context {
     }
 
     /// Runs `job` on a different thread and waits for its result.
+    ///
     /// GTK draws the window on the main thread. If we wait for Python there,
     /// the window stops. `.await` lets GTK continue until the job is done.
     pub async fn run<T, F>(&self, job: F) -> Result<T>
@@ -57,8 +59,20 @@ impl Context {
 
     /// Shows a short message at the bottom of the window.
     pub fn toast(&self, text: &str) {
+        self.show_toast(adw::Toast::new(""), text);
+    }
+
+    /// Shows a message with a button. `action` runs when the user clicks it.
+    pub fn toast_with_button(&self, text: &str, button: &str, action: impl Fn() + 'static) {
+        let toast = adw::Toast::builder().button_label(button).build();
+        toast.connect_button_clicked(move |_| action());
+        // Give the user more time than the usual 5 seconds.
+        toast.set_timeout(10);
+        self.show_toast(toast, text);
+    }
+
+    fn show_toast(&self, toast: adw::Toast, text: &str) {
         if let Some(toasts) = self.toasts.upgrade() {
-            let toast = adw::Toast::new("");
             // Without this, GTK reads "&" and "<" in the text as markup.
             toast.set_use_markup(false);
             toast.set_title(text);

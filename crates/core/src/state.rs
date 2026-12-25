@@ -1,21 +1,27 @@
-//! The parts of `state.json` that we read, and the two changes that we make.
+//! The parts of `state.json` that we read, and the changes that we make.
 //!
 //! The tool keeps all its records in this file. Some of them, such as the text
 //! of a letter, are not in any answer, so we read the file.
 //!
-//! The tool cannot undo a "sent" record, so Retract does that itself. The
-//! `file` module contains the code that writes the file safely.
+//! The tool cannot undo a "sent" record or remove a request, so Retract does
+//! that itself. The `file` module writes the file safely.
+//!
+//! A removed request is not deleted. It moves to our own part of the file,
+//! [`REMOVED`]. The tool ignores that part, but keeps it when it saves.
 
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Map, Value, json};
 
 use crate::details::Details;
 use crate::error::{Error, Result};
 use crate::letters::Letter;
 use crate::requests::Request;
+
+/// The name of our own part of the file.
+const REMOVED: &str = "retract_removed";
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
@@ -29,6 +35,15 @@ pub(crate) struct StateFile {
     mail: Vec<MailRecord>,
     /// True when the user does not want to write to large platforms.
     avoid_apps: bool,
+    /// The requests that the user removed. The key is the reference.
+    #[serde(rename = "retract_removed")]
+    removed: BTreeMap<String, RemovedRecord>,
+}
+
+#[derive(Deserialize)]
+struct RemovedRecord {
+    request: RequestRecord,
+    broker: BrokerRecord,
 }
 
 #[derive(Default, Deserialize)]
@@ -81,6 +96,23 @@ impl RequestRecord {
             && self.answers.is_empty()
             && self.reminded.is_none()
             && !self.log.iter().any(|line| line.contains("  Reply: "))
+    }
+
+    fn to_request(&self, reference: &str, broker: Option<&BrokerRecord>) -> Request {
+        Request {
+            reference: reference.to_string(),
+            // If the broker is not on the list now, show its code.
+            broker: broker.map_or(&self.broker, |b| &b.name).clone(),
+            state: self.state.clone(),
+            sent_at: self.sent_at,
+            due_at: self.due_at,
+            their_reference: self.their_ref.clone(),
+            subject: self.subject.clone(),
+            body: self.body.clone(),
+            history: self.log.clone(),
+            answer_waits: false,
+            can_undo: self.can_undo(),
+        }
     }
 }
 
@@ -139,34 +171,37 @@ impl StateFile {
 
     /// The requests that were sent, with the newest first.
     pub fn sent_requests(&self) -> Vec<Request> {
-        let mut requests: Vec<Request> =
-            self.requests
-                .iter()
-                .filter(|(_, record)| !record.is_new_letter())
-                .map(|(reference, record)| Request {
-                    reference: reference.clone(),
-                    broker: match self.brokers.get(&record.broker) {
-                        Some(broker) => broker.name.clone(),
-                        None => record.broker.clone(),
-                    },
-                    state: record.state.clone(),
-                    sent_at: record.sent_at,
-                    due_at: record.due_at,
-                    their_reference: record.their_ref.clone(),
-                    subject: record.subject.clone(),
-                    body: record.body.clone(),
-                    history: record.log.clone(),
-                    answer_waits: self.mail.iter().any(|mail| {
-                        mail.reference == *reference && mail.label.starts_with("answer-")
-                    }),
-                    can_undo: record.can_undo(),
-                })
-                .collect();
-        // Compare the time first, then the name. `Reverse` puts the largest
-        // time at the top.
-        requests.sort_by_key(|r| (Reverse(r.sent_at), r.broker.to_lowercase()));
-        requests
+        let requests = self
+            .requests
+            .iter()
+            .filter(|(_, record)| !record.is_new_letter())
+            .map(|(reference, record)| {
+                let mut request = record.to_request(reference, self.brokers.get(&record.broker));
+                request.answer_waits = self
+                    .mail
+                    .iter()
+                    .any(|mail| mail.reference == *reference && mail.label.starts_with("answer-"));
+                request
+            });
+        newest_first(requests)
     }
+
+    /// The requests that the user removed, with the newest first.
+    pub fn removed_requests(&self) -> Vec<Request> {
+        newest_first(
+            self.removed
+                .iter()
+                .map(|(reference, old)| old.request.to_request(reference, Some(&old.broker))),
+        )
+    }
+}
+
+fn newest_first(requests: impl Iterator<Item = Request>) -> Vec<Request> {
+    let mut requests: Vec<Request> = requests.collect();
+    // Compare the time first, then the name. `Reverse` puts the largest time
+    // at the top.
+    requests.sort_by_key(|r| (Reverse(r.sent_at), r.broker.to_lowercase()));
+    requests
 }
 
 /// Records that the user did not send this letter. It is a new letter again.
@@ -193,17 +228,132 @@ pub(crate) fn undo_sent(state: &mut Value, reference: &str) -> Result<()> {
     Ok(())
 }
 
-/// Deletes the record of a request, with the mail that waits for it.
+/// Moves a request to the removed ones.
+///
+/// The tool does not see the request after this, so it thinks that the broker
+/// never got a letter. We put the broker on the "skip" list of the tool.
+/// Without that, the tool would write to it again.
 pub(crate) fn remove_request(state: &mut Value, reference: &str) -> Result<()> {
-    state["requests"]
-        .as_object_mut()
+    let request = object(state, "requests")?
         // `shift_remove` keeps the order of the other requests.
-        .and_then(|requests| requests.shift_remove(reference))
+        .shift_remove(reference)
         .ok_or_else(|| no_request(reference))?;
-    if let Some(mail) = state.get_mut("mail").and_then(Value::as_array_mut) {
-        mail.retain(|item| item["ref"] != reference);
+
+    // The mail that waits for this request moves with it.
+    let mut mail = Vec::new();
+    if let Some(all) = state.get_mut("mail").and_then(Value::as_array_mut) {
+        (mail, *all) = std::mem::take(all)
+            .into_iter()
+            .partition(|item| item["ref"] == reference);
     }
+
+    let code = request["broker"].as_str().unwrap_or_default().to_string();
+    // Keep a copy of the broker. It can leave the list before a restore.
+    let broker = match state["brokers"].get(&code) {
+        Some(broker) => broker.clone(),
+        None => json!({ "name": code }),
+    };
+    // Some companies are on the list two times. Skip the other one too.
+    let mut skip = vec![code];
+    skip.extend(broker["same_as"].as_str().map(str::to_string));
+
+    let mut skipped = skip_list(state);
+    // Remember only the codes that we add. The user can have others there.
+    skip.retain(|code| skipped.insert(code.clone()));
+    set_skip_list(state, skipped);
+
+    object(state, REMOVED)?.insert(
+        reference.to_string(),
+        json!({ "request": request, "mail": mail, "broker": broker, "skip": skip }),
+    );
     Ok(())
+}
+
+/// Puts a removed request back, with its mail.
+pub(crate) fn restore_request(state: &mut Value, reference: &str) -> Result<()> {
+    let old = take_removed(state, reference)?;
+    let code = old["request"]["broker"].as_str().unwrap_or_default();
+
+    // The tool cannot work with a request that has no broker. If the broker
+    // left the list, put it back in the way that the tool does this:
+    // "left_out" means that it gets no more mail.
+    let brokers = object(state, "brokers")?;
+    if !brokers.contains_key(code) {
+        let mut broker = old["broker"].clone();
+        broker["left_out"] = true.into();
+        brokers.insert(code.to_string(), broker);
+    }
+
+    if let Some(mail) = old["mail"].as_array().filter(|mail| !mail.is_empty()) {
+        let all = state["mail"].as_array().cloned().unwrap_or_default();
+        state["mail"] = all.into_iter().chain(mail.iter().cloned()).collect();
+    }
+    object(state, "requests")?.insert(reference.to_string(), old["request"].clone());
+    Ok(())
+}
+
+/// Deletes a removed request. The broker can get a new letter after this.
+pub(crate) fn delete_removed(state: &mut Value, reference: &str) -> Result<()> {
+    take_removed(state, reference)?;
+    Ok(())
+}
+
+/// Takes a request out of the removed ones and ends the "skip" for its broker.
+fn take_removed(state: &mut Value, reference: &str) -> Result<Value> {
+    let removed = object(state, REMOVED)?;
+    let old = removed
+        .shift_remove(reference)
+        .ok_or_else(|| no_request(reference))?;
+
+    let mut skipped = skip_list(state);
+    for code in old["skip"].as_array().into_iter().flatten() {
+        // A different removed request can be for the same broker. Then that
+        // one takes the "skip", and the broker stays on the list.
+        let other = object(state, REMOVED)?.values_mut().find(|other| {
+            other["request"]["broker"] == *code || other["broker"]["same_as"] == *code
+        });
+        match (other.and_then(|o| o["skip"].as_array_mut()), code.as_str()) {
+            (Some(skip), _) => skip.push(code.clone()),
+            (None, Some(code)) => {
+                skipped.remove(code);
+            }
+            (None, None) => {}
+        }
+    }
+    set_skip_list(state, skipped);
+
+    // Do not leave an empty part in the file.
+    if object(state, REMOVED)?.is_empty() {
+        object_of(state)?.shift_remove(REMOVED);
+    }
+    Ok(old)
+}
+
+/// The codes of the brokers that the tool must not write to. A `BTreeSet` is
+/// always in order, and the tool also keeps this list in order.
+fn skip_list(state: &Value) -> BTreeSet<String> {
+    let codes = state["skip"].as_array().into_iter().flatten();
+    codes.filter_map(|c| c.as_str().map(String::from)).collect()
+}
+
+fn set_skip_list(state: &mut Value, skipped: BTreeSet<String>) {
+    if !skipped.is_empty() {
+        state["skip"] = skipped.into_iter().collect();
+    } else if let Some(all) = state.as_object_mut() {
+        all.shift_remove("skip");
+    }
+}
+
+fn object_of(value: &mut Value) -> Result<&mut Map<String, Value>> {
+    value
+        .as_object_mut()
+        .ok_or_else(|| Error::Refused("The records have an unknown format.".into()))
+}
+
+/// One part of the file. If it is not there, this makes an empty one.
+fn object<'a>(state: &'a mut Value, name: &str) -> Result<&'a mut Map<String, Value>> {
+    let part = object_of(state)?.entry(name).or_insert_with(|| json!({}));
+    object_of(part)
 }
 
 fn no_request(reference: &str) -> Error {
@@ -212,8 +362,6 @@ fn no_request(reference: &str) -> Error {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
 
     #[test]
@@ -284,15 +432,52 @@ mod tests {
         assert_eq!(state, sample());
     }
 
+    /// The files must have the same data. The order can be different.
     #[test]
-    fn remove_deletes_the_request_and_its_mail_only() {
+    fn restore_puts_everything_back() {
         let mut state = sample();
         remove_request(&mut state, "req-1").unwrap();
-        let file: StateFile = serde_json::from_value(state).unwrap();
+        assert_eq!(state["skip"], json!(["a"]));
+        let file: StateFile = serde_json::from_value(state.clone()).unwrap();
         assert_eq!(file.sent_requests().len(), 1);
-        let mail = file.unsent_letters();
-        assert_eq!(mail.len(), 1);
-        assert_eq!(mail[0].mark(), "req-2:answer-refused");
+        assert_eq!(file.removed_requests()[0].broker, "Alpha");
+        // The reminder for this request must not wait for the user now.
+        assert_eq!(file.unsent_letters().len(), 1);
+
+        restore_request(&mut state, "req-1").unwrap();
+        state["mail"].as_array_mut().unwrap().reverse();
+        assert_eq!(state, sample());
+    }
+
+    #[test]
+    fn a_broker_stays_skipped_until_its_last_removed_request() {
+        let mut state = sample();
+        remove_request(&mut state, "req-1").unwrap();
+        remove_request(&mut state, "req-2").unwrap();
+        delete_removed(&mut state, "req-1").unwrap();
+        assert_eq!(state["skip"], json!(["a"]));
+        delete_removed(&mut state, "req-2").unwrap();
+        assert!(state.get("skip").is_none());
+        assert!(state.get(REMOVED).is_none());
+    }
+
+    #[test]
+    fn keeps_a_skip_that_the_user_made() {
+        let mut state = sample();
+        state["skip"] = json!(["a", "b"]);
+        remove_request(&mut state, "req-1").unwrap();
+        restore_request(&mut state, "req-1").unwrap();
+        assert_eq!(state["skip"], json!(["a", "b"]));
+    }
+
+    #[test]
+    fn restores_a_broker_that_left_the_list() {
+        let mut state = sample();
+        remove_request(&mut state, "req-1").unwrap();
+        state["brokers"] = json!({});
+        restore_request(&mut state, "req-1").unwrap();
+        assert_eq!(state["brokers"]["a"]["name"], "Alpha");
+        assert_eq!(state["brokers"]["a"]["left_out"], true);
     }
 
     #[test]

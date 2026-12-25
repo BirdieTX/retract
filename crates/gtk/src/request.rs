@@ -1,15 +1,15 @@
-//! The dialog that shows one sent request.
+//! The dialog that shows one request that is sent or removed.
 
 use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk::glib;
-use retract_core::{Reply, Request};
+use retract_core::{Backend, Reply, Request, Result};
 
 use crate::sent::{self, Page};
 
 /// Opens the dialog in the window that contains `parent`.
-pub fn present(parent: &adw::ActionRow, page: &Rc<Page>, request: &Request) {
+pub fn present(parent: &adw::ActionRow, page: &Rc<Page>, request: &Request, is_removed: bool) {
     let content = adw::PreferencesPage::new();
     let view = adw::ToolbarView::new();
     view.add_top_bar(&adw::HeaderBar::new());
@@ -22,8 +22,12 @@ pub fn present(parent: &adw::ActionRow, page: &Rc<Page>, request: &Request) {
         .build();
 
     content.add(&status_group(request));
-    content.add(&reply_group(&dialog, page, request));
-    content.add(&correct_group(&dialog, page, request));
+    if is_removed {
+        content.add(&removed_group(&dialog, page, request));
+    } else {
+        content.add(&reply_group(&dialog, page, request));
+        content.add(&correct_group(&dialog, page, request));
+    }
     content.add(&history_group(request));
     dialog.present(Some(parent));
 }
@@ -167,16 +171,14 @@ fn history_group(request: &Request) -> adw::PreferencesGroup {
     group
 }
 
+/// The actions for a sent request.
 fn correct_group(
     dialog: &adw::Dialog,
     page: &Rc<Page>,
     request: &Request,
 ) -> adw::PreferencesGroup {
-    let undo = gtk::Button::builder()
-        .label("Undo")
-        .valign(gtk::Align::Center)
-        .sensitive(request.can_undo)
-        .build();
+    let undo = action_button("Undo");
+    undo.set_sensitive(request.can_undo);
     undo.connect_clicked(glib::clone!(
         #[weak]
         dialog,
@@ -184,18 +186,13 @@ fn correct_group(
         page,
         #[strong(rename_to = reference)]
         request.reference,
-        move |undo| {
-            undo.set_sensitive(false);
+        move |_| {
             let reference = reference.clone();
             glib::spawn_future_local(async move {
-                match page.context.run(move |b| b.undo_sent(&reference)).await {
-                    Ok(()) => page
-                        .context
-                        .toast("The letter is on the Letters page again"),
-                    Err(error) => page.context.show_error(&error),
+                if change(&dialog, &page, move |b| b.undo_sent(&reference)).await {
+                    page.context
+                        .toast("The letter is on the Letters page again");
                 }
-                dialog.close();
-                sent::start_refresh(&page);
             });
         }
     ));
@@ -209,11 +206,8 @@ fn correct_group(
     );
     undo_row.add_suffix(&undo);
 
-    let remove = gtk::Button::builder()
-        .label("Remove…")
-        .valign(gtk::Align::Center)
-        .css_classes(["destructive-action"])
-        .build();
+    // This has no question first, because the user can undo it.
+    let remove = action_button("Remove");
     remove.connect_clicked(glib::clone!(
         #[weak]
         dialog,
@@ -222,25 +216,13 @@ fn correct_group(
         #[strong(rename_to = reference)]
         request.reference,
         move |_| {
-            let reference = reference.clone();
-            glib::spawn_future_local(async move {
-                if !confirm_remove(&dialog).await {
-                    return;
-                }
-                match page
-                    .context
-                    .run(move |b| b.remove_request(&reference))
-                    .await
-                {
-                    Ok(()) => page.context.toast("The request is removed"),
-                    Err(error) => page.context.show_error(&error),
-                }
-                dialog.close();
-                sent::start_refresh(&page);
-            });
+            glib::spawn_future_local(remove_request(dialog, page, reference.clone()));
         }
     ));
-    let remove_row = sent::plain_row("Remove this request", "Deletes the record and its history");
+    let remove_row = sent::plain_row(
+        "Remove this request",
+        "Moves it to the removed requests. You can restore it.",
+    );
     remove_row.add_suffix(&remove);
 
     let group = adw::PreferencesGroup::builder()
@@ -251,18 +233,138 @@ fn correct_group(
     group
 }
 
-/// Asks the user, and gives `true` only for "Remove".
-async fn confirm_remove(dialog: &adw::Dialog) -> bool {
+/// The actions for a removed request.
+fn removed_group(
+    dialog: &adw::Dialog,
+    page: &Rc<Page>,
+    request: &Request,
+) -> adw::PreferencesGroup {
+    let restore = action_button("Restore");
+    restore.add_css_class("suggested-action");
+    restore.connect_clicked(glib::clone!(
+        #[weak]
+        dialog,
+        #[weak]
+        page,
+        #[strong(rename_to = reference)]
+        request.reference,
+        move |_| {
+            let reference = reference.clone();
+            glib::spawn_future_local(async move {
+                if change(&dialog, &page, move |b| b.restore_request(&reference)).await {
+                    page.context.toast("The request is restored");
+                }
+            });
+        }
+    ));
+    let restore_row = sent::plain_row(
+        "Restore this request",
+        "Do this if the broker writes to you again. Then you can paste the reply.",
+    );
+    restore_row.add_suffix(&restore);
+
+    // "…" tells the user that there is a question before the action.
+    let delete = action_button("Delete…");
+    delete.add_css_class("destructive-action");
+    delete.connect_clicked(glib::clone!(
+        #[weak]
+        dialog,
+        #[weak]
+        page,
+        #[strong(rename_to = reference)]
+        request.reference,
+        move |_| {
+            let reference = reference.clone();
+            glib::spawn_future_local(async move {
+                if confirm_delete(&dialog).await
+                    && change(&dialog, &page, move |b| b.delete_removed(&reference)).await
+                {
+                    page.context.toast("The request is deleted");
+                }
+            });
+        }
+    ));
+    let delete_row = sent::plain_row(
+        "Delete permanently",
+        "Retract can then write to this broker again",
+    );
+    delete_row.add_suffix(&delete);
+
+    let group = adw::PreferencesGroup::builder()
+        .title("This request is removed")
+        .build();
+    group.add(&restore_row);
+    group.add(&delete_row);
+    group
+}
+
+fn action_button(label: &str) -> gtk::Button {
+    gtk::Button::builder()
+        .label(label)
+        .valign(gtk::Align::Center)
+        .build()
+}
+
+/// Changes a request, closes the dialog, and shows the new lists. Gives `true`
+/// if the change worked.
+async fn change(
+    dialog: &adw::Dialog,
+    page: &Rc<Page>,
+    job: impl FnOnce(&mut Backend) -> Result<()> + Send + 'static,
+) -> bool {
+    // A second click must not start the same change again.
+    dialog.set_sensitive(false);
+    let result = page.context.run(job).await;
+    dialog.close();
+    sent::start_refresh(page);
+    match result {
+        Ok(()) => true,
+        Err(error) => {
+            page.context.show_error(&error);
+            false
+        }
+    }
+}
+
+/// Removes a request, then shows a message with an "Undo" button.
+async fn remove_request(dialog: adw::Dialog, page: Rc<Page>, reference: String) {
+    let removed = reference.clone();
+    if !change(&dialog, &page, move |b| b.remove_request(&removed)).await {
+        return;
+    }
+    let weak_page = Rc::downgrade(&page);
+    page.context
+        .toast_with_button("The request is removed", "Undo", move || {
+            let Some(page) = weak_page.upgrade() else {
+                return;
+            };
+            let reference = reference.clone();
+            glib::spawn_future_local(async move {
+                match page
+                    .context
+                    .run(move |b| b.restore_request(&reference))
+                    .await
+                {
+                    Ok(()) => page.context.toast("The request is restored"),
+                    Err(error) => page.context.show_error(&error),
+                }
+                sent::start_refresh(&page);
+            });
+        });
+}
+
+/// Asks the user, and gives `true` only for "Delete".
+async fn confirm_delete(dialog: &adw::Dialog) -> bool {
     let question = adw::AlertDialog::new(
-        Some("Remove this request?"),
+        Some("Delete permanently?"),
         Some(
-            "Retract deletes the record and its history. This does not stop a letter \
-             that you sent. Retract can then write a new letter to this broker.",
+            "Retract deletes the request and its history, and you cannot restore them. \
+             Retract can then write a new letter to this broker.",
         ),
     );
-    question.add_responses(&[("cancel", "Cancel"), ("remove", "Remove")]);
-    question.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
+    question.add_responses(&[("cancel", "Cancel"), ("delete", "Delete")]);
+    question.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
     question.set_default_response(Some("cancel"));
     question.set_close_response("cancel");
-    question.choose_future(Some(dialog)).await == "remove"
+    question.choose_future(Some(dialog)).await == "delete"
 }

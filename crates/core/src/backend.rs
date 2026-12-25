@@ -16,10 +16,11 @@ use crate::requests::{LateCheck, Reply, Request};
 use crate::rpc::Client;
 use crate::state::{self, StateFile};
 use crate::status::Status;
-use crate::{file, letters};
+use crate::{bundle, file, letters};
 
-/// The folder that contains the Python package. When this variable is not
-/// set, we use the `fuck-data-brokers` command from the system.
+/// A folder with a different copy of the Python package. Normally this variable
+/// is not set, and we use the copy that is inside our program. It is for
+/// developers, and for packages that must supply their own copy.
 const BACKEND_DIR: &str = "RETRACT_BACKEND_DIR";
 
 /// Which records the tool uses.
@@ -34,17 +35,8 @@ pub enum Mode {
 impl Mode {
     /// Test mode with the default folder.
     pub fn test() -> Result<Self> {
-        let base = if cfg!(windows) {
-            env::var_os("LOCALAPPDATA").map(PathBuf::from)
-        } else {
-            env::var_os("XDG_DATA_HOME")
-                .map(PathBuf::from)
-                .filter(|path| path.is_absolute())
-                .or_else(|| env::home_dir().map(|home| home.join(".local/share")))
-        };
-        let base = base.ok_or(Error::NoDataFolder)?;
         Ok(Mode::Test {
-            data_dir: base.join("retract").join("test-data"),
+            data_dir: data_folder()?.join("test-data"),
         })
     }
 
@@ -61,6 +53,19 @@ impl Mode {
         };
         Ok(folder.join("state.json"))
     }
+}
+
+/// The folder of Retract itself, for example `~/.local/share/retract`.
+fn data_folder() -> Result<PathBuf> {
+    let base = if cfg!(windows) {
+        env::var_os("LOCALAPPDATA").map(PathBuf::from)
+    } else {
+        env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .or_else(|| env::home_dir().map(|home| home.join(".local/share")))
+    };
+    Ok(base.ok_or(Error::NoDataFolder)?.join("retract"))
 }
 
 /// A running Python tool. When this value goes out of scope, the tool stops.
@@ -176,11 +181,31 @@ impl Backend {
         })
     }
 
-    /// Deletes the record of a request. The broker is then the same as one
-    /// that never got a letter, so `write_letters` can write to it again.
+    /// Moves a request to the removed ones. The broker gets no new letter and
+    /// no reminder while the request is there.
     pub fn remove_request(&mut self, reference: &str) -> Result<()> {
         file::edit(&self.mode.state_file()?, |state| {
             state::remove_request(state, reference)
+        })
+    }
+
+    /// The requests that the user removed, with the newest first.
+    pub fn removed_requests(&self) -> Result<Vec<Request>> {
+        Ok(self.read_state()?.removed_requests())
+    }
+
+    /// Puts a removed request back.
+    pub fn restore_request(&mut self, reference: &str) -> Result<()> {
+        file::edit(&self.mode.state_file()?, |state| {
+            state::restore_request(state, reference)
+        })
+    }
+
+    /// Deletes a removed request. Nothing can bring it back, and the broker is
+    /// then the same as one that never got a letter.
+    pub fn delete_removed(&mut self, reference: &str) -> Result<()> {
+        file::edit(&self.mode.state_file()?, |state| {
+            state::delete_removed(state, reference)
         })
     }
 
@@ -236,28 +261,36 @@ impl Drop for Backend {
 
 /// The command that starts the tool, before we add the arguments.
 fn command() -> Result<Command> {
-    let mut command = match env::var_os(BACKEND_DIR).map(PathBuf::from) {
-        Some(dir) => {
-            // Python would only say "No module named ...", so check first.
-            if !dir.join("fuck_data_brokers").is_dir() {
-                return Err(Error::Start {
-                    program: dir.display().to_string(),
-                    source: io::ErrorKind::NotFound.into(),
-                });
-            }
-            let mut python = Command::new(if cfg!(windows) { "python" } else { "python3" });
-            python
-                .args(["-m", "fuck_data_brokers"])
-                .env("PYTHONPATH", dir)
-                // Do not load Python files from the current folder.
-                .env("PYTHONSAFEPATH", "1");
-            python
-        }
-        None => Command::new("fuck-data-brokers"),
-    };
-    // Windows can use an older text encoding for pipes. We always send UTF-8.
-    command.env("PYTHONUTF8", "1");
+    let mut command = Command::new(if cfg!(windows) { "python" } else { "python3" });
+    command
+        .args(["-m", "fuck_data_brokers"])
+        .env("PYTHONPATH", package_folder()?)
+        // Do not load Python files from the current folder.
+        .env("PYTHONSAFEPATH", "1")
+        // Windows can use an older text encoding for pipes. We always send UTF-8.
+        .env("PYTHONUTF8", "1");
     Ok(command)
+}
+
+/// The folder that contains the Python package.
+fn package_folder() -> Result<PathBuf> {
+    if let Some(folder) = env::var_os(BACKEND_DIR).map(PathBuf::from) {
+        // Python would only say "No module named ...", so check first.
+        if folder.join("fuck_data_brokers").is_dir() {
+            return Ok(folder);
+        }
+        return Err(Error::Start {
+            program: folder.display().to_string(),
+            source: io::Error::other(format!(
+                "{BACKEND_DIR} is set, but its folder is not correct"
+            )),
+        });
+    }
+    let parent = data_folder()?.join("backend");
+    bundle::unpack(&parent).map_err(|source| Error::Start {
+        program: parent.display().to_string(),
+        source,
+    })
 }
 
 fn apply_mode(command: &mut Command, mode: &Mode) {
@@ -318,7 +351,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs the back end: run scripts/get-backend.sh first"]
     fn test_mode_stops_a_send() {
         let data_dir = env::temp_dir().join(format!("retract-send-{}", std::process::id()));
         let mode = Mode::Test {

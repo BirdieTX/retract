@@ -1,5 +1,4 @@
-//! Tests with the real Python tool. They need the back end, so a plain
-//! `cargo test` does not run them. Use `cargo test -- --include-ignored`.
+//! Tests with the real Python tool that is inside Retract. They need Python 3.
 
 use std::env;
 use std::fs;
@@ -8,7 +7,6 @@ use retract_core::places::PLACES;
 use retract_core::{Backend, Details, Error, Mode};
 
 #[test]
-#[ignore = "needs the back end: run scripts/get-backend.sh first"]
 fn a_new_folder_is_empty_and_not_set_up() {
     let data_dir = env::temp_dir().join(format!("retract-status-{}", std::process::id()));
     let mode = Mode::Test {
@@ -39,7 +37,6 @@ fn with_backend(name: &str, test: impl FnOnce(&mut Backend)) {
 }
 
 #[test]
-#[ignore = "needs the back end: run scripts/get-backend.sh first"]
 fn saves_the_details_and_reads_them_again() {
     with_backend("details", |backend| {
         assert_eq!(backend.details().unwrap(), None);
@@ -59,7 +56,6 @@ fn saves_the_details_and_reads_them_again() {
 }
 
 #[test]
-#[ignore = "needs the back end: run scripts/get-backend.sh first"]
 fn the_list_of_places_is_the_same_as_in_the_tool() {
     with_backend("places", |backend| {
         let details = Details {
@@ -80,7 +76,6 @@ fn the_list_of_places_is_the_same_as_in_the_tool() {
 }
 
 #[test]
-#[ignore = "needs the back end: run scripts/get-backend.sh first"]
 fn downloads_and_searches_the_broker_list() {
     with_backend("brokers", |backend| {
         assert_eq!(backend.find_brokers("").unwrap().matching, 0);
@@ -104,7 +99,6 @@ fn downloads_and_searches_the_broker_list() {
 }
 
 #[test]
-#[ignore = "needs the back end: run scripts/get-backend.sh first"]
 fn writes_letters_and_marks_one_as_sent() {
     with_backend("letters", |backend| {
         let details = Details {
@@ -151,7 +145,6 @@ fn write_some(backend: &mut Backend, count: u32) {
 }
 
 #[test]
-#[ignore = "needs the back end: run scripts/get-backend.sh first"]
 fn undo_puts_the_file_back_exactly() {
     let data_dir = env::temp_dir().join(format!("retract-undo-{}", std::process::id()));
     let mut backend = Backend::start(Mode::Test {
@@ -180,24 +173,44 @@ fn undo_puts_the_file_back_exactly() {
 }
 
 #[test]
-#[ignore = "needs the back end: run scripts/get-backend.sh first"]
-fn removes_a_request() {
+fn removes_restores_and_deletes_a_request() {
     with_backend("remove", |backend| {
         write_some(backend, 2);
         let letter = backend.unsent_letters().unwrap().remove(0);
         backend.mark_sent(&letter).unwrap();
+        let sent = backend.sent_requests().unwrap();
+        let has_letter = |backend: &Backend| {
+            let letters = backend.unsent_letters().unwrap();
+            letters.iter().any(|l| l.broker == letter.broker)
+        };
+
+        // The tool must not write to a broker that the user removed.
         backend.remove_request(&letter.reference).unwrap();
         assert!(backend.sent_requests().unwrap().is_empty());
-        assert_eq!(backend.status().unwrap().requests, 1);
-        // The broker is new again.
         backend.write_letters(1).unwrap();
-        let letters = backend.unsent_letters().unwrap();
-        assert!(letters.iter().any(|l| l.broker == letter.broker));
+        assert!(!has_letter(backend));
+
+        // The tool saved the file, and the removed request is still there.
+        assert_eq!(backend.removed_requests().unwrap(), sent);
+        backend.restore_request(&letter.reference).unwrap();
+        assert!(backend.removed_requests().unwrap().is_empty());
+        assert_eq!(backend.sent_requests().unwrap(), sent);
+
+        // A late reply works after a restore.
+        let text = "We have deleted all of your personal information.";
+        let reply = backend.read_reply(&letter.reference, text).unwrap();
+        assert_eq!(reply.kind, "done");
+
+        // After a permanent delete, the broker is new again.
+        backend.remove_request(&letter.reference).unwrap();
+        backend.delete_removed(&letter.reference).unwrap();
+        assert!(backend.restore_request(&letter.reference).is_err());
+        backend.write_letters(1).unwrap();
+        assert!(has_letter(backend));
     });
 }
 
 #[test]
-#[ignore = "needs the back end: run scripts/get-backend.sh first"]
 fn reads_replies() {
     with_backend("replies", |backend| {
         write_some(backend, 3);

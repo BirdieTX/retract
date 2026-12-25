@@ -1,3 +1,0 @@
-# The one back-end version that Retract is tested with.
-# Change the version and the hash together, then run the tests.
-fuck-data-brokers==1.0.0.post202612241110 --hash=sha256:43ed9d8ff5186664c8a0c83bab800fda4c32b1217b476f9497a5eb4c435e23a0

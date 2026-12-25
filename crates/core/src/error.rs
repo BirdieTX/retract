@@ -40,12 +40,12 @@ impl fmt::Display for Error {
         match self {
             Error::Start { program, source } => {
                 write!(f, "Cannot start the back end ({program}): {source}")?;
-                if source.kind() == io::ErrorKind::NotFound {
+                // The back end is inside Retract, but Python is not.
+                if source.kind() == io::ErrorKind::NotFound && program.starts_with("python") {
                     write!(
                         f,
-                        "\n\nThe back end is not installed, or Retract cannot find it. \
-                         If you build Retract yourself, run scripts/get-backend.sh, make \
-                         sure that .cargo/config.toml exists, and start it with cargo run."
+                        "\n\nRetract needs Python 3, and your computer does not have it. \
+                         Install Python 3, then try again."
                     )?;
                 }
                 Ok(())

@@ -4,6 +4,7 @@
 //! `fuck-data-brokers` does that work. This library starts the tool as a
 //! separate process and talks to it with JSON:
 //!
+//! * [`bundle`] has the tool itself, inside our program.
 //! * [`backend`] starts and stops the process.
 //! * [`rpc`] sends one JSON message and reads one JSON answer.
 //! * [`status`], [`details`], [`brokers`], [`letters`] and [`requests`] have
@@ -13,6 +14,7 @@
 
 pub mod backend;
 pub mod brokers;
+pub mod bundle;
 pub mod details;
 pub mod error;
 mod file;

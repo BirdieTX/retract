@@ -18,3 +18,4 @@ path = "src/bin/status.rs"
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+zip.workspace = true

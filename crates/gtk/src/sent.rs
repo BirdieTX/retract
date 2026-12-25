@@ -1,4 +1,4 @@
-//! The "Sent" page: the requests that the user sent, and the late ones.
+//! The "Sent" page: the sent requests, the late ones, and the removed ones.
 
 use std::rc::Rc;
 
@@ -18,6 +18,8 @@ pub struct Page {
     complaint_list: gtk::ListBox,
     requests: adw::PreferencesGroup,
     request_list: gtk::ListBox,
+    removed: adw::PreferencesGroup,
+    removed_list: gtk::ListBox,
 }
 
 // The names of the children of the stack.
@@ -41,9 +43,15 @@ pub fn page(context: &Context) -> gtk::Stack {
             .title("Sent requests")
             .build(),
         request_list: list(),
+        removed: adw::PreferencesGroup::builder()
+            .title("Removed requests")
+            .description("Retract does not write to these brokers. You can restore a request.")
+            .build(),
+        removed_list: list(),
     });
     page.complaints.add(&page.complaint_list);
     page.requests.add(&page.request_list);
+    page.removed.add(&page.removed_list);
 
     page.stack.add_named(&gtk::Box::default(), Some("start"));
     page.stack.add_named(
@@ -92,6 +100,7 @@ fn requests_view(page: &Rc<Page>) -> adw::PreferencesPage {
     view.add(&late);
     view.add(&page.complaints);
     view.add(&page.requests);
+    view.add(&page.removed);
     view
 }
 
@@ -102,36 +111,53 @@ pub fn start_refresh(page: &Rc<Page>) {
 
 impl Page {
     async fn refresh(self: Rc<Self>) {
-        match self.context.run(|b| b.sent_requests()).await {
-            Ok(requests) => self.show(requests),
+        let result = self
+            .context
+            .run(|b| Ok((b.sent_requests()?, b.removed_requests()?)))
+            .await;
+        match result {
+            Ok((sent, removed)) => self.show(sent, removed),
             Err(error) => self.context.show_error(&error),
         }
     }
 
-    fn show(self: &Rc<Self>, requests: Vec<Request>) {
-        self.stack.set_visible_child_name(if requests.is_empty() {
-            NOTHING
-        } else {
-            REQUESTS
-        });
-        self.requests.set_description(Some(&match requests.len() {
+    fn show(self: &Rc<Self>, sent: Vec<Request>, removed: Vec<Request>) {
+        self.stack
+            .set_visible_child_name(if sent.is_empty() && removed.is_empty() {
+                NOTHING
+            } else {
+                REQUESTS
+            });
+        self.requests.set_description(Some(&match sent.len() {
             1 => "1 request".to_string(),
             count => format!("{count} requests"),
         }));
+        self.request_list.set_visible(!sent.is_empty());
         self.request_list.remove_all();
-        for request in requests {
-            self.request_list.append(&self.row(request));
+        for request in sent {
+            self.request_list.append(&self.row(request, false));
+        }
+        self.removed.set_visible(!removed.is_empty());
+        self.removed_list.remove_all();
+        for request in removed {
+            self.removed_list.append(&self.row(request, true));
         }
     }
 
-    fn row(self: &Rc<Self>, request: Request) -> adw::ActionRow {
-        let row = plain_row(&request.broker, &subtitle(&request));
+    fn row(self: &Rc<Self>, request: Request, is_removed: bool) -> adw::ActionRow {
+        // A removed request has no deadline, so show only its last status.
+        let text = if is_removed {
+            request.state_text().to_string()
+        } else {
+            subtitle(&request)
+        };
+        let row = plain_row(&request.broker, &text);
         row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
         row.set_activatable(true);
         row.connect_activated(glib::clone!(
             #[weak(rename_to = page)]
             self,
-            move |row| request::present(row, &page, &request)
+            move |row| request::present(row, &page, &request, is_removed)
         ));
         row
     }
