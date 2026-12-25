@@ -6,7 +6,7 @@ use gtk::{gio, glib};
 use retract_core::{Backend, Details, Error, Result, Status, bundle};
 
 use crate::context::Context;
-use crate::{brokers, details, letters, sent};
+use crate::{brokers, details, forms, letters, sent};
 
 /// Shows the window. A second start of the app shows the first window.
 pub fn present(app: &adw::Application) {
@@ -17,7 +17,7 @@ pub fn present(app: &adw::Application) {
     let window = adw::ApplicationWindow::builder()
         .application(app)
         .title("Retract")
-        .default_width(820)
+        .default_width(900)
         .default_height(700)
         .build();
     start_backend(&window);
@@ -124,6 +124,12 @@ fn show_pages(window: &adw::ApplicationWindow, start: Start) {
         "retract-mail-symbolic",
     );
     pages.add_titled_with_icon(
+        &forms::page(&context),
+        Some("forms"),
+        "Forms",
+        "retract-form-symbolic",
+    );
+    pages.add_titled_with_icon(
         &sent_page.stack,
         Some("sent"),
         "Sent",
@@ -144,7 +150,26 @@ fn show_pages(window: &adw::ApplicationWindow, start: Start) {
     let view = adw::ToolbarView::new();
     view.add_top_bar(&header);
     view.set_content(Some(&toasts));
-    window.set_content(Some(&view));
+
+    // In a narrow window, the names of the pages move below their icons. "sp"
+    // becomes larger when the user selects larger text.
+    let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
+        adw::BreakpointConditionLengthType::MaxWidth,
+        860.0,
+        adw::LengthUnit::Sp,
+    ));
+    narrow.add_setter(
+        &switcher,
+        "policy",
+        Some(&adw::ViewSwitcherPolicy::Narrow.to_value()),
+    );
+    let content = adw::BreakpointBin::builder()
+        .width_request(360)
+        .height_request(300)
+        .child(&view)
+        .build();
+    content.add_breakpoint(narrow);
+    window.set_content(Some(&content));
 }
 
 fn about_button() -> gtk::Button {

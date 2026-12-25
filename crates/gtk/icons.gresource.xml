@@ -4,6 +4,7 @@
        application ID. -->
   <gresource prefix="/io/github/birdietx/Retract/icons/scalable/actions">
     <file preprocess="xml-stripblanks">retract-about-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">retract-form-symbolic.svg</file>
     <file preprocess="xml-stripblanks">retract-mail-symbolic.svg</file>
     <file preprocess="xml-stripblanks">retract-person-symbolic.svg</file>
     <file preprocess="xml-stripblanks">retract-send-symbolic.svg</file>

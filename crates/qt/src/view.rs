@@ -6,7 +6,8 @@
 
 use retract_core::places::PLACES;
 use retract_core::{
-    Complaint, Details, FoundReply, Letter, MailInfo, Provider, Request, SearchResult, SendInfo,
+    Complaint, Details, Form, FoundReply, Letter, MailInfo, Provider, Request, SearchResult,
+    SendInfo,
 };
 use serde_json::{Value, json};
 
@@ -38,6 +39,7 @@ pub fn brokers(found: &SearchResult) -> Value {
                 "title": broker.name,
                 "subtitle": broker.text(),
                 "canWrite": standing.can_write(),
+                "canWriteForm": standing.can_write_form(),
                 "canSkip": standing.can_skip(),
                 "canStopSkipping": standing.can_stop_skipping(),
             })
@@ -85,6 +87,28 @@ pub fn letter(letter: &Letter, info: &SendInfo) -> Value {
     })
 }
 
+pub fn forms(forms: &[Form]) -> Value {
+    forms
+        .iter()
+        .map(|form| {
+            let details: Value = form
+                .details
+                .iter()
+                .map(|(label, value)| json!({ "label": label, "value": value }))
+                .collect();
+            json!({
+                "reference": form.reference,
+                "title": form.broker,
+                "website": form.website(),
+                "url": form.url,
+                "instructions": form.instructions,
+                "details": details,
+                "text": form.text,
+            })
+        })
+        .collect()
+}
+
 /// `now` is in seconds since 1970.
 pub fn requests(requests: &[Request], now: i64) -> Value {
     requests
@@ -112,6 +136,7 @@ pub fn requests(requests: &[Request], now: i64) -> Value {
                 "body": request.body,
                 "history": history,
                 "canUndo": request.can_undo,
+                "isForm": request.is_form,
             })
         })
         .collect()
@@ -205,6 +230,7 @@ mod tests {
             history: vec!["2026-12-24  Letter written.".into()],
             answer_waits: false,
             can_undo: true,
+            is_form: false,
         };
         let view = requests(&[request.clone()], 30);
         assert_eq!(view[0]["dueAt"], 20);

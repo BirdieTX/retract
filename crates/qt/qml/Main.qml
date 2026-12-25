@@ -31,10 +31,16 @@ ApplicationWindow {
             replyDialog.message = text
             replyDialog.open()
         }
+        onIdRefused: (text) => {
+            replyDialog.title = "Do not send your ID"
+            replyDialog.message = text
+            replyDialog.open()
+        }
         onPhaseChanged: {
             // A dialog must not stay on top of the error view.
             if (phase !== "ready") {
                 emailDialog.close()
+                formDialog.close()
                 mailDialog.close()
                 requestDialog.close()
             }
@@ -70,6 +76,7 @@ ApplicationWindow {
                 TabButton { text: "Your details" }
                 TabButton { text: "Brokers" }
                 TabButton { text: "Emails" }
+                TabButton { text: "Forms" }
                 TabButton { text: "Sent" }
             }
             ToolButton {
@@ -87,6 +94,10 @@ ApplicationWindow {
             EmailsPage {
                 controller: app
                 onOpened: (letter) => app.openLetter(letter.mark)
+            }
+            FormsPage {
+                controller: app
+                onOpened: (form) => formDialog.show(form)
             }
             SentPage {
                 controller: app
@@ -140,6 +151,10 @@ ApplicationWindow {
 
     EmailDialog {
         id: emailDialog
+        controller: app
+    }
+    FormDialog {
+        id: formDialog
         controller: app
     }
     RequestDialog {

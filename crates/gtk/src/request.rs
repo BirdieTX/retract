@@ -165,7 +165,13 @@ fn history_group(request: &Request) -> adw::PreferencesGroup {
         .margin_start(12)
         .margin_end(12)
         .build();
-    let expander = adw::ExpanderRow::builder().title("Show the email").build();
+    let expander = adw::ExpanderRow::builder()
+        .title(if request.is_form {
+            "Show the text"
+        } else {
+            "Show the email"
+        })
+        .build();
     expander.add_row(&letter);
     group.add(&expander);
     group
@@ -186,21 +192,31 @@ fn correct_group(
         page,
         #[strong(rename_to = reference)]
         request.reference,
+        #[strong(rename_to = is_form)]
+        request.is_form,
         move |_| {
             let reference = reference.clone();
             glib::spawn_future_local(async move {
                 if change(&dialog, &page, move |b| b.undo_sent(&reference)).await {
-                    page.context.toast("The email is on the Emails page again");
+                    page.context.toast(if is_form {
+                        "The form is on the Forms page again"
+                    } else {
+                        "The email is on the Emails page again"
+                    });
                 }
             });
         }
     ));
     let undo_row = sent::plain_row(
-        "I did not send this email",
-        if request.can_undo {
-            "Moves the email back to the Emails page"
+        if request.is_form {
+            "I did not submit this form"
         } else {
-            "Not possible: Retract sent it, or there is a reply or a later email"
+            "I did not send this email"
+        },
+        match (request.can_undo, request.is_form) {
+            (true, true) => "Moves the form back to the Forms page",
+            (true, false) => "Moves the email back to the Emails page",
+            (false, _) => "Not possible: Retract sent it, or there is a reply or a later email",
         },
     );
     undo_row.add_suffix(&undo);

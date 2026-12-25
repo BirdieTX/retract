@@ -113,14 +113,17 @@ Dialog {
                 ColumnLayout {
                     anchors.fill: parent
                     ActionRow {
-                        title: "I did not send this email"
-                        subtitle: dialog.request.canUndo ? "Moves the email back to the Emails page"
+                        title: dialog.request.isForm ? "I did not submit this form"
+                                                     : "I did not send this email"
+                        subtitle: dialog.request.canUndo
+                                  ? (dialog.request.isForm ? "Moves the form back to the Forms page"
+                                                           : "Moves the email back to the Emails page")
                                   : "Not possible: Retract sent it, or there is a reply or a later email"
                         Button {
                             text: "Undo"
                             enabled: (dialog.request.canUndo ?? false) && !dialog.controller.busy
                             onClicked: {
-                                dialog.controller.undoSent(dialog.request.reference)
+                                dialog.controller.undoSent(dialog.request.reference, dialog.request.isForm)
                                 dialog.close()
                             }
                         }
@@ -188,7 +191,7 @@ Dialog {
                     }
                     CheckBox {
                         id: showEmail
-                        text: "Show the email"
+                        text: dialog.request.isForm ? "Show the text" : "Show the email"
                     }
                     TextArea {
                         Layout.fillWidth: true

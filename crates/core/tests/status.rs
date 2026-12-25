@@ -236,7 +236,7 @@ fn reads_replies() {
 
         // Nobody is late on the first day.
         let check = backend.check_late().unwrap();
-        assert_eq!(check.new_reminders(), 0);
+        assert_eq!(check.text(), "No new reminders");
         assert!(check.complaints.is_empty());
     });
 }
@@ -295,5 +295,67 @@ fn writes_to_a_selected_broker_and_skips_one() {
         assert_eq!(broker(backend, name).standing(), Standing::Elsewhere);
         assert!(backend.write_letter(name).is_err());
         assert_eq!(broker(backend, "AT&T").standing(), Standing::Other);
+    });
+}
+
+#[test]
+fn website_forms() {
+    with_backend("forms", |backend| {
+        assert!(backend.forms().unwrap().is_empty());
+        write_some(backend, 1);
+        // To read the list must not write new texts.
+        assert!(backend.forms().unwrap().is_empty());
+        let count = backend.find_forms().unwrap();
+        let forms = backend.forms().unwrap();
+        assert!(count > 10);
+        assert_eq!(forms.len(), count);
+        assert_eq!(backend.find_forms().unwrap(), 0);
+        assert_eq!(backend.unsent_letters().unwrap().len(), 1);
+        for form in &forms {
+            assert!(form.text.contains(&form.reference), "{}", form.broker);
+        }
+        let details = &forms[0].details;
+        assert!(details.contains(&("Full legal name", "Zoë Tester".into())));
+
+        let standing = |backend: &mut Backend, name: &str| {
+            let found = backend.find_brokers(name).unwrap().brokers;
+            let broker = found.into_iter().find(|b| b.name == name);
+            broker.expect(name).standing()
+        };
+        let first = &forms[0];
+        assert_eq!(standing(backend, &first.broker), Standing::FormWritten);
+
+        // The user submits it, and then says that this is not true.
+        backend.mark_submitted(&first.reference).unwrap();
+        let request = backend.sent_requests().unwrap().remove(0);
+        assert!(request.is_form && request.can_undo);
+        assert_eq!(backend.forms().unwrap().len(), count - 1);
+        backend.undo_sent(&first.reference).unwrap();
+        assert_eq!(backend.forms().unwrap(), forms);
+
+        // The form wants an identity document, and there is no email address.
+        let reply = backend.refuse_id(&first.reference).unwrap();
+        assert!(!reply.text().is_empty());
+        assert_eq!(backend.sent_requests().unwrap()[0].state, "id_wall");
+
+        // A skip takes the form away. The user can also select one broker.
+        let second = &forms[1].broker;
+        backend.skip_broker(second).unwrap();
+        assert!(backend.forms().unwrap().iter().all(|f| f.broker != *second));
+        assert_eq!(backend.find_forms().unwrap(), 0);
+        backend.stop_skipping(second).unwrap();
+        assert_eq!(standing(backend, second), Standing::OnlyForm);
+        backend.write_form(second).unwrap();
+        assert!(backend.forms().unwrap().iter().any(|f| f.broker == *second));
+
+        // A broker that got an email can also answer that it wants a form.
+        let letter = backend.unsent_letters().unwrap().remove(0);
+        backend.mark_sent(&letter).unwrap();
+        let text = "To submit a request, please use our online privacy request form.";
+        let reply = backend.read_reply(&letter.reference, text).unwrap();
+        assert_eq!(reply.kind, "use_form");
+        assert!(!reply.text().contains("run \""), "{}", reply.text());
+        let forms = backend.forms().unwrap();
+        assert!(forms.iter().any(|f| f.reference == letter.reference));
     });
 }

@@ -99,7 +99,7 @@ impl BrokerRecord {
 }
 
 impl RequestRecord {
-    /// True when this record is only a letter that nobody sent.
+    /// True when this record is only a letter or a form that nobody sent.
     fn is_new_letter(&self) -> bool {
         self.state == "draft" && self.sent_at == 0
     }
@@ -108,7 +108,6 @@ impl RequestRecord {
     /// answered, then the letter was sent.
     fn can_undo(&self) -> bool {
         self.state == "sent"
-            && self.via != "form"
             // Retract sent it itself, so we know that it went out.
             && self.sent_ids.is_empty()
             && self.answers.is_empty()
@@ -130,6 +129,7 @@ impl RequestRecord {
             history: self.log.clone(),
             answer_waits: false,
             can_undo: self.can_undo(),
+            is_form: self.via == "form",
         }
     }
 }

@@ -77,7 +77,7 @@ pub fn page(context: &Context) -> gtk::Stack {
     page.stack.clone()
 }
 
-fn message(icon: &str, title: &str, text: &str) -> adw::StatusPage {
+pub fn message(icon: &str, title: &str, text: &str) -> adw::StatusPage {
     adw::StatusPage::builder()
         .icon_name(icon)
         .title(title)

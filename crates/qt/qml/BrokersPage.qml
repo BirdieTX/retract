@@ -93,6 +93,12 @@ Item {
                         onClicked: page.controller.writeLetter(row.modelData.title)
                     }
                     Button {
+                        text: "Prepare form"
+                        visible: row.modelData.canWriteForm
+                        enabled: !page.controller.busy
+                        onClicked: page.controller.writeForm(row.modelData.title)
+                    }
+                    Button {
                         text: "Skip"
                         visible: row.modelData.canSkip
                         enabled: !page.controller.busy

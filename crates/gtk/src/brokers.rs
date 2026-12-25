@@ -232,6 +232,13 @@ impl Page {
             });
             row.add_suffix(&button);
         }
+        if standing.can_write_form() {
+            let button = self.row_button("Prepare form", &broker.name, |b, name| {
+                b.write_form(name)?;
+                Ok(format!("The form of {name} is on the Forms page"))
+            });
+            row.add_suffix(&button);
+        }
         if standing.can_skip() {
             let button = self.row_button("Skip", &broker.name, |b, name| {
                 b.skip_broker(name)?;

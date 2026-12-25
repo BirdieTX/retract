@@ -31,12 +31,14 @@ pub enum Standing {
     New,
     /// Retract writes to this broker only if the user selects it.
     OnlyIfSelected,
-    /// The broker has no email address.
-    NoEmail,
+    /// The broker has no email address, only a website form.
+    OnlyForm,
     /// The broker has data only about people from other places.
     Elsewhere,
     /// A letter is written but not sent.
     Written,
+    /// The text for the website form is written, but the user did not submit it.
+    FormWritten,
     /// A request was sent.
     Asked,
     Skipped,
@@ -51,8 +53,13 @@ impl Standing {
         matches!(self, Standing::New | Standing::OnlyIfSelected)
     }
 
+    pub fn can_write_form(self) -> bool {
+        self == Standing::OnlyForm
+    }
+
     pub fn can_skip(self) -> bool {
-        matches!(self, Standing::New | Standing::Written)
+        use Standing::*;
+        matches!(self, New | OnlyForm | Written | FormWritten)
     }
 
     pub fn can_stop_skipping(self) -> bool {
@@ -73,12 +80,14 @@ impl Broker {
             Standing::Asked
         } else if is("letter written") {
             Standing::Written
+        } else if is("form sheet written") {
+            Standing::FormWritten
         } else if is("phone company") || is("off the list") {
             Standing::Other
         } else if self.elsewhere {
             Standing::Elsewhere
         } else if self.email.is_empty() {
-            Standing::NoEmail
+            Standing::OnlyForm
         } else if is("sells work contacts") || is("platform") {
             Standing::OnlyIfSelected
         } else if is("not asked yet") {
@@ -105,9 +114,10 @@ impl Broker {
             Standing::OnlyIfSelected => {
                 Some("Sells work contacts: gets an email only if you click \"Write email\"")
             }
-            Standing::NoEmail => Some("Takes requests only on its website"),
+            Standing::OnlyForm => Some("Takes requests only on its website"),
             Standing::Elsewhere => Some("Has data only about people from other places"),
             Standing::Written => Some("Your email is on the Emails page, not sent yet"),
+            Standing::FormWritten => Some("The form is on the Forms page, not submitted yet"),
             Standing::Asked => Some("You sent a request. See the Sent page"),
             Standing::Skipped => Some("Skipped: Retract does not write to this broker"),
             Standing::Removed => {

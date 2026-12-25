@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use crate::brokers::{Download, SearchResult};
 use crate::details::Details;
 use crate::error::{Error, Result};
+use crate::forms::{self, Form};
 use crate::letters::{Delivery, Letter, SendInfo};
 use crate::mail::{MailAccount, MailInfo, Provider};
 use crate::requests::{FoundReply, LateCheck, Reply, Request};
@@ -244,17 +245,69 @@ impl Backend {
 
     /// Writes a letter to the broker with this full name. This sends nothing.
     pub fn write_letter(&mut self, broker: &str) -> Result<()> {
+        self.write_one(broker, false)
+    }
+
+    /// Writes the text for the website form of the broker with this full name.
+    pub fn write_form(&mut self, broker: &str) -> Result<()> {
+        self.write_one(broker, true)
+    }
+
+    fn write_one(&mut self, broker: &str, form: bool) -> Result<()> {
         // The tool answers with one of its commands if there are no details.
         self.email()?;
         let command = python(&self.data_dir)?;
-        let answer = run_script(command, WRITE_ONE, &json!({ "broker": broker }))?;
-        let answer = answer.ok_or(Error::Stopped)?;
+        let input = json!({ "broker": broker, "form": form });
+        let answer = run_script(command, WRITE_ONE, &input)?.ok_or(Error::Stopped)?;
         if answer["written"] != 1 {
             return Err(Error::Refused(format!(
                 "Retract cannot write to {broker}. Search for it again to see the reason."
             )));
         }
         Ok(())
+    }
+
+    /// The website forms that the user did not submit yet.
+    pub fn forms(&mut self) -> Result<Vec<Form>> {
+        // The tool writes new texts each time that it lists the forms. No broker
+        // has this name, so it writes none here.
+        self.ask_forms(json!({ "match": "(no broker has this name)" }))
+    }
+
+    /// Writes the text for each broker that has only a website form. Gives the
+    /// number of new ones.
+    pub fn find_forms(&mut self) -> Result<usize> {
+        self.email()?;
+        let before = self.forms()?.len();
+        // This is the largest number that the tool takes.
+        let after = self.ask_forms(json!({ "limit": "500" }))?.len();
+        Ok(after.saturating_sub(before))
+    }
+
+    fn ask_forms(&mut self, arguments: Value) -> Result<Vec<Form>> {
+        if self.details()?.is_none() {
+            return Ok(Vec::new());
+        }
+        let mut answer = self.call("fdb_forms", arguments)?;
+        let answers: Vec<forms::Answer> = serde_json::from_value(answer["forms"].take())?;
+        let forms = answers.into_iter().filter_map(forms::Answer::into_form);
+        let mut forms: Vec<Form> = forms.collect();
+        forms.sort_by_key(|form| form.broker.to_lowercase());
+        Ok(forms)
+    }
+
+    /// Records that the user submitted this form. The time that the broker has
+    /// to answer starts now.
+    pub fn mark_submitted(&mut self, form: &str) -> Result<()> {
+        self.call("fdb_mark_sent", json!({ "refs": form }))?;
+        Ok(())
+    }
+
+    /// Records that this form wants an identity document. The tool then
+    /// continues by email if it can, or says where the user can complain.
+    pub fn refuse_id(&mut self, form: &str) -> Result<Reply> {
+        let answer = self.call("fdb_form_demands_id", json!({ "ref": form }))?;
+        Ok(serde_json::from_value(answer)?)
     }
 
     /// Skips the broker with this full name: it gets no new letter. A first

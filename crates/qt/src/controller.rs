@@ -41,6 +41,7 @@ pub mod qobject {
         #[qproperty(QString, details)]
         #[qproperty(QString, brokers)]
         #[qproperty(QString, letters)]
+        #[qproperty(QString, forms)]
         #[qproperty(QString, sent)]
         #[qproperty(QString, removed)]
         #[qproperty(QString, complaints)]
@@ -76,6 +77,9 @@ pub mod qobject {
         fn write_letter(self: Pin<&mut Self>, broker: &QString);
 
         #[qinvokable]
+        fn write_form(self: Pin<&mut Self>, broker: &QString);
+
+        #[qinvokable]
         fn skip_broker(self: Pin<&mut Self>, broker: &QString);
 
         #[qinvokable]
@@ -84,7 +88,21 @@ pub mod qobject {
         #[qinvokable]
         fn write_letters(self: Pin<&mut Self>, limit: i32);
 
-        /// Reads the letters and the requests again.
+        #[qinvokable]
+        fn find_forms(self: Pin<&mut Self>);
+
+        /// The user submitted this form.
+        #[qinvokable]
+        fn mark_submitted(self: Pin<&mut Self>, reference: &QString);
+
+        /// The form wants an identity document. The answer is `id_refused`.
+        #[qinvokable]
+        fn refuse_id(self: Pin<&mut Self>, reference: &QString);
+
+        #[qsignal]
+        fn id_refused(self: Pin<&mut Self>, text: QString);
+
+        /// Reads the letters, the forms and the requests again.
         #[qinvokable]
         fn refresh(self: Pin<&mut Self>);
 
@@ -109,7 +127,7 @@ pub mod qobject {
         fn mark_sent(self: Pin<&mut Self>, mark: &QString);
 
         #[qinvokable]
-        fn undo_sent(self: Pin<&mut Self>, reference: &QString);
+        fn undo_sent(self: Pin<&mut Self>, reference: &QString, is_form: bool);
 
         #[qinvokable]
         fn remove_request(self: Pin<&mut Self>, reference: &QString);
@@ -178,6 +196,7 @@ pub struct ControllerRust {
     details: QString,
     brokers: QString,
     letters: QString,
+    forms: QString,
     sent: QString,
     removed: QString,
     complaints: QString,
@@ -210,6 +229,7 @@ impl Default for ControllerRust {
             details: QString::from("{}"),
             brokers: QString::from(r#"{"count":"","rows":[]}"#),
             letters: empty.clone(),
+            forms: empty.clone(),
             sent: empty.clone(),
             removed: empty.clone(),
             complaints: empty.clone(),
@@ -435,6 +455,58 @@ impl Controller {
         );
     }
 
+    pub fn write_form(self: Pin<&mut Self>, broker: &QString) {
+        let broker = broker.to_string();
+        let message = format!("The form of {broker} is on the Forms page");
+        self.change(
+            move |backend| backend.write_form(&broker),
+            |()| (message, String::new()),
+        );
+    }
+
+    pub fn find_forms(self: Pin<&mut Self>) {
+        self.change(
+            |backend| backend.find_forms(),
+            |count| {
+                let text = match count {
+                    0 => "There are no more forms".to_string(),
+                    1 => "1 new form".to_string(),
+                    count => format!("{count} new forms"),
+                };
+                (text, String::new())
+            },
+        );
+    }
+
+    pub fn mark_submitted(self: Pin<&mut Self>, reference: &QString) {
+        let reference = reference.to_string();
+        self.change(
+            move |backend| backend.mark_submitted(&reference),
+            |()| ("The request is on the Sent page".into(), String::new()),
+        );
+    }
+
+    pub fn refuse_id(mut self: Pin<&mut Self>, reference: &QString) {
+        if *self.busy() {
+            return;
+        }
+        self.as_mut().set_busy(true);
+        let reference = reference.to_string();
+        self.run(
+            move |backend| backend.refuse_id(&reference),
+            |mut controller, result| {
+                controller.as_mut().set_busy(false);
+                match result {
+                    Ok(reply) => {
+                        controller.as_mut().id_refused(QString::from(&reply.text()));
+                        controller.refresh();
+                    }
+                    Err(error) => controller.show_error(&error),
+                }
+            },
+        );
+    }
+
     pub fn skip_broker(self: Pin<&mut Self>, broker: &QString) {
         let broker = broker.to_string();
         let message = format!("Retract does not write to {broker}");
@@ -475,12 +547,13 @@ impl Controller {
                 Ok((
                     backend.status()?,
                     backend.unsent_letters()?,
+                    backend.forms()?,
                     backend.sent_requests()?,
                     backend.removed_requests()?,
                 ))
             },
             |mut controller, result| match result {
-                Ok((status, letters, sent, removed)) => {
+                Ok((status, letters, forms, sent, removed)) => {
                     let now = now();
                     controller.as_mut().set_is_set_up(status.is_set_up());
                     controller
@@ -489,6 +562,7 @@ impl Controller {
                     controller
                         .as_mut()
                         .set_letters(text(&view::letters(&letters)));
+                    controller.as_mut().set_forms(text(&view::forms(&forms)));
                     controller
                         .as_mut()
                         .set_sent(text(&view::requests(&sent, now)));
@@ -564,15 +638,17 @@ impl Controller {
         );
     }
 
-    pub fn undo_sent(self: Pin<&mut Self>, reference: &QString) {
+    pub fn undo_sent(self: Pin<&mut Self>, reference: &QString, is_form: bool) {
         let reference = reference.to_string();
         self.change(
             move |backend| backend.undo_sent(&reference),
-            |()| {
-                (
-                    "The email is on the Emails page again".into(),
-                    String::new(),
-                )
+            move |()| {
+                let text = if is_form {
+                    "The form is on the Forms page again"
+                } else {
+                    "The email is on the Emails page again"
+                };
+                (text.into(), String::new())
             },
         );
     }
@@ -753,14 +829,9 @@ impl Controller {
                 controller.as_mut().set_busy(false);
                 match result {
                     Ok(check) => {
-                        let message = match check.new_reminders() {
-                            0 => "No new reminders".to_string(),
-                            1 => "1 reminder is on the Emails page".to_string(),
-                            count => format!("{count} reminders are on the Emails page"),
-                        };
                         controller
                             .as_mut()
-                            .message(QString::from(&message), QString::default());
+                            .message(QString::from(&check.text()), QString::default());
                         controller
                             .as_mut()
                             .set_complaints(text(&view::complaints(&check.complaints)));

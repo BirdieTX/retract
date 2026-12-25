@@ -88,7 +88,7 @@ pub fn page(context: &Context) -> Rc<Page> {
     page
 }
 
-fn list() -> gtk::ListBox {
+pub fn list() -> gtk::ListBox {
     gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::None)
         .css_classes(["boxed-list"])
@@ -201,11 +201,7 @@ impl Page {
         self.check.set_sensitive(true);
         match result {
             Ok(check) => {
-                self.context.toast(&match check.new_reminders() {
-                    0 => "No new reminders".to_string(),
-                    1 => "1 reminder is on the Emails page".to_string(),
-                    count => format!("{count} reminders are on the Emails page"),
-                });
+                self.context.toast(&check.text());
                 self.show_complaints(&check.complaints);
             }
             Err(error) => return self.context.show_error(&error),
