@@ -1536,7 +1536,7 @@ dependencies = [
 
 [[package]]
 name = "retract-core"
-version = "0.0.1"
+version = "0.8.0"
 dependencies = [
  "keyring",
  "serde",
@@ -1546,7 +1546,7 @@ dependencies = [
 
 [[package]]
 name = "retract-gtk"
-version = "0.0.1"
+version = "0.8.0"
 dependencies = [
  "glib-build-tools",
  "gtk4",
@@ -1556,7 +1556,7 @@ dependencies = [
 
 [[package]]
 name = "retract-qt"
-version = "0.0.1"
+version = "0.8.0"
 dependencies = [
  "cxx",
  "cxx-qt",

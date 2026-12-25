@@ -10,6 +10,7 @@
 //! * [`status`], [`details`], [`brokers`], [`letters`], [`forms`] and
 //!   [`requests`] have the data types.
 //! * [`mail`] keeps the mail password in the password manager of the system.
+//! * [`notice`] has the message about the early test version.
 //! * [`places`] lists the places that the user can select.
 //! * [`error`] lists everything that can go wrong.
 
@@ -22,6 +23,7 @@ mod file;
 pub mod forms;
 pub mod letters;
 pub mod mail;
+pub mod notice;
 pub mod places;
 pub mod requests;
 pub mod rpc;

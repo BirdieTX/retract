@@ -32,7 +32,7 @@ const SEND_ONE: &str = include_str!("send_one.py");
 const WRITE_ONE: &str = include_str!("write_one.py");
 
 /// The folder of Retract itself, for example `~/.local/share/retract`.
-fn data_folder() -> Result<PathBuf> {
+pub(crate) fn data_folder() -> Result<PathBuf> {
     let base = if cfg!(windows) {
         env::var_os("LOCALAPPDATA").map(PathBuf::from)
     } else {

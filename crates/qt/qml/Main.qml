@@ -48,6 +48,8 @@ ApplicationWindow {
                 mailDialog.close()
                 requestDialog.close()
             }
+            if (phase === "ready")
+                noticeDialog.show(JSON.parse(app.notice()))
         }
     }
 
@@ -186,6 +188,38 @@ ApplicationWindow {
     AboutDialog {
         id: aboutDialog
         controller: app
+    }
+    // Tells the user that this is an early test version.
+    Dialog {
+        id: noticeDialog
+        function show(notice) {
+            if (notice === null)
+                return
+            title = notice.title
+            noticeText.text = notice.text
+            open()
+        }
+        anchors.centerIn: parent
+        width: 460
+        modal: true
+        Label {
+            id: noticeText
+            width: noticeDialog.availableWidth
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+        }
+        footer: DialogButtonBox {
+            Button { text: "Continue"; DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole }
+            Button {
+                text: "Report a problem"
+                DialogButtonBox.buttonRole: DialogButtonBox.HelpRole
+            }
+            onHelpRequested: {
+                Qt.openUrlExternally(app.issues)
+                noticeDialog.close()
+            }
+        }
+        onClosed: app.noticeClosed()
     }
     // The user sees this after "Save", not before: the account needs the saved
     // email address.

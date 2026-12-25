@@ -3,7 +3,7 @@
 
 use adw::prelude::*;
 use gtk::{gio, glib};
-use retract_core::{Backend, Details, Error, Result, Status, bundle};
+use retract_core::{Backend, Details, Error, Result, Status, bundle, notice};
 
 use crate::context::Context;
 use crate::{brokers, details, forms, letters, sent};
@@ -34,11 +34,33 @@ fn start_backend(window: &adw::ApplicationWindow) {
                 .await
                 .expect("open does not panic");
             match result {
-                Ok(start) => show_pages(&window, start),
+                Ok(start) => {
+                    show_pages(&window, start);
+                    if notice::must_show() {
+                        show_notice(&window).await;
+                    }
+                }
                 Err(error) => show_error(&window, &error),
             }
         }
     ));
+}
+
+/// Tells the user that this is an early test version.
+async fn show_notice(window: &adw::ApplicationWindow) {
+    let dialog = adw::AlertDialog::new(Some(notice::TITLE), Some(notice::TEXT));
+    dialog.add_responses(&[("report", "Report a problem"), ("continue", "Continue")]);
+    dialog.set_response_appearance("continue", adw::ResponseAppearance::Suggested);
+    dialog.set_default_response(Some("continue"));
+    dialog.set_close_response("continue");
+    let answer = dialog.choose_future(Some(window)).await;
+    notice::closed();
+    if answer == "report" {
+        // If there is no browser, the address is also in the "About" dialog.
+        let _ = gtk::UriLauncher::new(notice::ISSUES)
+            .launch_future(Some(window))
+            .await;
+    }
 }
 
 /// Everything that the pages need when they open.
@@ -185,6 +207,7 @@ fn about_button() -> gtk::Button {
             .developer_name("Birdie")
             .comments("Take your personal data back from data brokers.")
             .website(env!("CARGO_PKG_REPOSITORY"))
+            .issue_url(notice::ISSUES)
             .license_type(gtk::License::Apache20)
             .build();
         // The authors of the back end require that we show their license.

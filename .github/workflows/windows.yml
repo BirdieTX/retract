@@ -1,9 +1,17 @@
 # Builds the Qt app for Windows and gives a zip file with everything that it
-# needs. Start it by hand: Actions > Windows > Run workflow.
+# needs. There are two ways to start it:
+#
+# * By hand, for a test: Actions > Windows > Run workflow. The zip file is then
+#   at the bottom of the page of that run.
+# * With a version tag, for example "v0.8.0". This also puts the zip file on the
+#   page of that release, but only if all tests pass.
 
 name: Windows
 
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
 
 permissions:
   contents: read
@@ -14,6 +22,11 @@ jobs:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v5
+      - name: Compare the tag with the version in Cargo.toml
+        if: github.ref_type == 'tag'
+        run: |
+          $version = [regex]::Match((Get-Content -Raw Cargo.toml), '(?m)^version = "(.*)"').Groups[1].Value
+          if ("v$version" -ne $env:GITHUB_REF_NAME) { throw "The tag is $env:GITHUB_REF_NAME, but Cargo.toml has $version" }
       - name: Update Rust
         run: rustup update stable && rustup default stable
       - uses: jurplel/install-qt-action@v4
@@ -33,6 +46,8 @@ jobs:
           mkdir Retract
           copy target\release\retract-qt.exe Retract
           copy LICENSE Retract
+          copy data\windows\THIRD-PARTY.txt Retract
+          copy -Recurse data\windows\licenses Retract\licenses
           # Copies the parts of Qt that the QML files use.
           windeployqt --release --no-compiler-runtime --qmldir crates\qt\qml Retract\retract-qt.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -57,6 +72,22 @@ jobs:
           copy "$env:QT_ROOT_DIR\plugins\imageformats\qsvg.dll" Retract\imageformats
           copy "$env:QT_ROOT_DIR\bin\Qt6Svg.dll" Retract
 
+      # Most of these licenses say that a copy of the text must go with the
+      # program.
+      - name: Collect the licenses of the Rust libraries
+        run: |
+          $vendor = "$env:RUNNER_TEMP\vendor"
+          cargo vendor --quiet --locked --versioned-dirs $vendor | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($crate in Get-ChildItem -Directory $vendor) {
+            $texts = Get-ChildItem -File $crate.FullName | Where-Object Name -Match '^(licen[cs]e|copying|copyright|notice|unlicense)'
+            if ($texts) {
+              $folder = "Retract\licenses\rust\$($crate.Name)"
+              mkdir $folder | Out-Null
+              $texts | Copy-Item -Destination $folder
+            }
+          }
+
       - uses: actions/upload-artifact@v6
         with:
           name: Retract-Windows
@@ -72,3 +103,27 @@ jobs:
           cargo test --locked --no-fail-fast -p retract-core -p retract-qt
         env:
           QMAKE: ${{ env.QT_ROOT_DIR }}\bin\qmake.exe
+
+  release:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # To add a file to the release.
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: Retract-Windows
+          path: Retract
+      - name: Put the zip file on the release page
+        run: |
+          file="Retract-${TAG#v}-windows-x86_64.zip"
+          zip -qr "$file" Retract
+          # You can write the release page before or after this step.
+          gh release view "$TAG" > /dev/null 2>&1 ||
+            gh release create "$TAG" --verify-tag --prerelease --title "Retract $TAG" --generate-notes
+          gh release upload "$TAG" "$file" --clobber

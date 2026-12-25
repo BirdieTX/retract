@@ -9,7 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use retract_core::{
-    Backend, Delivery, Details, Error, FoundReply, Letter, MailInfo, Result, bundle,
+    Backend, Delivery, Details, Error, FoundReply, Letter, MailInfo, Result, bundle, notice,
 };
 use serde_json::{Value, json};
 
@@ -49,9 +49,18 @@ pub mod qobject {
         #[qproperty(QString, mail)]
         #[qproperty(QString, backend_version)]
         #[qproperty(QString, backend_license)]
+        #[qproperty(QString, issues)]
         type Controller = super::ControllerRust;
 
         /// Starts Python and reads the first data. Also for "Try again".
+        /// The title and the text of the message about the early test version, or
+        /// `null`.
+        #[qinvokable]
+        fn notice(&self) -> QString;
+
+        #[qinvokable]
+        fn notice_closed(&self);
+
         #[qinvokable]
         fn start(self: Pin<&mut Self>);
 
@@ -204,6 +213,7 @@ pub struct ControllerRust {
     mail: QString,
     backend_version: QString,
     backend_license: QString,
+    issues: QString,
     // The fields below are not properties, so QML does not see them.
     /// `Arc` lets more than one thread own the back end, and `Mutex` lets only
     /// one of them use it at a time. It is `None` until Python runs.
@@ -237,6 +247,7 @@ impl Default for ControllerRust {
             mail: QString::from("{}"),
             backend_version: QString::from(bundle::version()),
             backend_license: QString::from(&bundle::license()),
+            issues: QString::from(notice::ISSUES),
             backend: Arc::default(),
             saved: Details::default(),
             last_search: 0,
@@ -311,6 +322,14 @@ impl Controller {
         } else {
             self.message(text, QString::default());
         }
+    }
+
+    pub fn notice(&self) -> QString {
+        text(&view::notice())
+    }
+
+    pub fn notice_closed(&self) {
+        notice::closed();
     }
 
     pub fn start(mut self: Pin<&mut Self>) {

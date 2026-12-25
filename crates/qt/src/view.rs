@@ -7,9 +7,18 @@
 use retract_core::places::PLACES;
 use retract_core::{
     Complaint, Details, Form, FoundReply, Letter, MailInfo, Provider, Request, SearchResult,
-    SendInfo,
+    SendInfo, notice,
 };
 use serde_json::{Value, json};
+
+/// The message about the early test version, if the user must see it.
+pub fn notice() -> Value {
+    if notice::must_show() {
+        json!({ "title": notice::TITLE, "text": notice::TEXT })
+    } else {
+        Value::Null
+    }
+}
 
 pub fn places() -> Value {
     PLACES

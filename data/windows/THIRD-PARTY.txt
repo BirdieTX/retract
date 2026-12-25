@@ -1,0 +1,24 @@
+Retract uses the Apache License 2.0. See the file LICENSE.
+
+This folder also contains programs and libraries from other people:
+
+Qt 6.8.3
+    Copyright The Qt Company Ltd. and other contributors.
+    License: GNU Lesser General Public License, version 3. See
+    licenses\LGPL-3.0.txt and licenses\GPL-3.0.txt.
+    Retract does not change Qt. You can replace the Qt files (Qt6*.dll and the
+    folders with plugins) with your own version of Qt 6.
+    Source code: https://download.qt.io/archive/qt/6.8/6.8.3/
+
+Python
+    License: see python\LICENSE.txt.
+
+f*ck_data_brokers
+    License: MIT. Click "About" in Retract to read it.
+    Source code: https://github.com/gary23w/f-ck_data_brokers
+
+Rust libraries
+    Licenses: see the folder licenses\rust.
+
+Microsoft Visual C++ Runtime
+    License: Microsoft lets developers supply these files with a program.

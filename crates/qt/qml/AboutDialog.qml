@@ -38,6 +38,11 @@ Dialog {
             text: "Take your personal data back from data brokers.\nBy Birdie. Apache License 2.0."
             wrapMode: Text.Wrap
         }
+        Button {
+            Layout.alignment: Qt.AlignHCenter
+            text: "Report a problem"
+            onClicked: Qt.openUrlExternally(dialog.controller.issues)
+        }
         // The authors of the back end require that we show their license.
         Label {
             Layout.fillWidth: true
