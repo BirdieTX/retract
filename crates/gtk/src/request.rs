@@ -122,7 +122,7 @@ fn reply_group(dialog: &adw::Dialog, page: &Rc<Page>, request: &Request) -> adw:
 
     let group = adw::PreferencesGroup::builder()
         .title("Reply from the broker")
-        .description("Paste the text of the mail. Retract reads it on this computer only.")
+        .description("Paste the text of the email. Retract reads it on this computer only.")
         .build();
     group.add(&scroll);
     group.add(&read);
@@ -133,7 +133,7 @@ fn reply_group(dialog: &adw::Dialog, page: &Rc<Page>, request: &Request) -> adw:
 fn show_meaning(dialog: &adw::Dialog, reply: &Reply) {
     let mut text = reply.text();
     if reply.has_answer() {
-        text.push_str("\n\nThere is an answer for you to send on the Letters page.");
+        text.push_str("\n\nThere is an answer for you to send on the Emails page.");
     }
     show_message(dialog, "What the reply means", &text);
     dialog.close();
@@ -165,7 +165,7 @@ fn history_group(request: &Request) -> adw::PreferencesGroup {
         .margin_start(12)
         .margin_end(12)
         .build();
-    let expander = adw::ExpanderRow::builder().title("Show the letter").build();
+    let expander = adw::ExpanderRow::builder().title("Show the email").build();
     expander.add_row(&letter);
     group.add(&expander);
     group
@@ -190,18 +190,17 @@ fn correct_group(
             let reference = reference.clone();
             glib::spawn_future_local(async move {
                 if change(&dialog, &page, move |b| b.undo_sent(&reference)).await {
-                    page.context
-                        .toast("The letter is on the Letters page again");
+                    page.context.toast("The email is on the Emails page again");
                 }
             });
         }
     ));
     let undo_row = sent::plain_row(
-        "I did not send this letter",
+        "I did not send this email",
         if request.can_undo {
-            "Moves the letter back to the Letters page"
+            "Moves the email back to the Emails page"
         } else {
-            "Not possible: there is a reply or a later mail"
+            "Not possible: there is a reply or a later email"
         },
     );
     undo_row.add_suffix(&undo);
@@ -359,7 +358,7 @@ async fn confirm_delete(dialog: &adw::Dialog) -> bool {
         Some("Delete permanently?"),
         Some(
             "Retract deletes the request and its history, and you cannot restore them. \
-             Retract can then write a new letter to this broker.",
+             Retract can then write a new email to this broker.",
         ),
     );
     question.add_responses(&[("cancel", "Cancel"), ("delete", "Delete")]);

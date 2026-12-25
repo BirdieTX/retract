@@ -83,7 +83,7 @@ impl Reply {
                     an identity document, and do not open a link that you do not trust."
                 .to_string();
         }
-        self.meaning.replace("your send page", "the Letters page")
+        self.meaning.replace("your send page", "the Emails page")
     }
 
     pub fn has_answer(&self) -> bool {

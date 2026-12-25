@@ -58,7 +58,7 @@ pub fn page(context: &Context) -> gtk::Stack {
         &adw::StatusPage::builder()
             .icon_name("mail-send-symbolic")
             .title("No sent requests")
-            .description("When you mark a letter as sent, it moves to this page.")
+            .description("When you mark an email as sent, it moves to this page.")
             .build(),
         Some(NOTHING),
     );
@@ -170,8 +170,8 @@ impl Page {
             Ok(check) => {
                 self.context.toast(&match check.new_reminders() {
                     0 => "No new reminders".to_string(),
-                    1 => "1 reminder is on the Letters page".to_string(),
-                    count => format!("{count} reminders are on the Letters page"),
+                    1 => "1 reminder is on the Emails page".to_string(),
+                    count => format!("{count} reminders are on the Emails page"),
                 });
                 self.show_complaints(&check.complaints);
             }

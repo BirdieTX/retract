@@ -11,7 +11,7 @@ use crate::letters::{self, Page};
 /// Opens the dialog in the window that contains `parent`.
 pub fn present(parent: &adw::ActionRow, page: &Rc<Page>, letter: &Letter) {
     let open = gtk::Button::builder()
-        .label("Copy and open mail app")
+        .label("Copy and open email app")
         .css_classes(["suggested-action"])
         .hexpand(true)
         .build();
@@ -113,10 +113,10 @@ async fn open_mail(button: &gtk::Button, page: &Page, letter: Letter) {
         .launch_future(window.as_ref())
         .await;
     match result {
-        Ok(()) => button.set_label("Copied: paste it in the mail"),
+        Ok(()) => button.set_label("Copied: paste it in the email"),
         Err(error) => {
-            button.set_label("Copied, but no mail app opened");
-            eprintln!("Cannot open the mail app: {error}");
+            button.set_label("Copied, but no email app opened");
+            eprintln!("Cannot open the email app: {error}");
         }
     }
 }

@@ -120,7 +120,7 @@ fn show_pages(window: &adw::ApplicationWindow, start: Start) {
     pages.add_titled_with_icon(
         &letters::page(&context),
         Some("letters"),
-        "Letters",
+        "Emails",
         "mail-unread-symbolic",
     );
     pages.add_titled_with_icon(
@@ -140,7 +140,7 @@ fn show_pages(window: &adw::ApplicationWindow, start: Start) {
         .build();
     let header = adw::HeaderBar::builder().title_widget(&switcher).build();
     let banner = adw::Banner::builder()
-        .title("Test mode: separate data, and letters go only to you")
+        .title("Test mode: separate data, and emails go only to you")
         .revealed(true)
         .build();
 

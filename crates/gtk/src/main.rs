@@ -3,7 +3,7 @@
 //! * `window` starts the back end and shows the window.
 //! * `details` is the "Your details" page.
 //! * `brokers` is the "Brokers" page.
-//! * `letters` is the "Letters" page, and `letter` shows one letter.
+//! * `letters` is the "Emails" page, and `letter` shows one letter.
 //! * `sent` is the "Sent" page, and `request` shows one request.
 //! * `context` has the parts that the pages share.
 

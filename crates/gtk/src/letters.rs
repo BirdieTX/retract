@@ -1,4 +1,7 @@
-//! The "Letters" page: write letters and list the ones that are not sent.
+//! The "Emails" page: write emails and list the ones that are not sent.
+//!
+//! The user sees "email", but the code says "letter", because the Python tool
+//! uses that word. We show the text of the tool without a change.
 
 use std::rc::Rc;
 
@@ -31,7 +34,7 @@ pub fn page(context: &Context) -> gtk::Stack {
         // From 1 to 100 in steps of 1.
         limit: adw::SpinRow::with_range(1.0, 100.0, 1.0),
         write: gtk::Button::builder()
-            .label("Write letters")
+            .label("Write emails")
             .halign(gtk::Align::Center)
             .css_classes(["pill", "suggested-action"])
             .build(),
@@ -50,7 +53,7 @@ pub fn page(context: &Context) -> gtk::Stack {
         &message(
             "avatar-default-symbolic",
             "Enter your details first",
-            "A letter needs your name, your email address, and the place where you live.",
+            "An email needs your name, your email address, and the place where you live.",
         ),
         Some(NO_DETAILS),
     );
@@ -83,7 +86,7 @@ fn message(icon: &str, title: &str, text: &str) -> adw::StatusPage {
 }
 
 fn letters_view(page: &Rc<Page>) -> adw::PreferencesPage {
-    page.limit.set_title("Number of letters");
+    page.limit.set_title("Number of emails");
     page.limit.set_value(20.0);
     page.write.connect_clicked(glib::clone!(
         #[weak]
@@ -94,10 +97,10 @@ fn letters_view(page: &Rc<Page>) -> adw::PreferencesPage {
     ));
 
     let new = adw::PreferencesGroup::builder()
-        .title("New letters")
+        .title("New emails")
         .description(
-            "Retract writes to the next brokers on the list. It does not send the letters. \
-             Some companies possibly do not have your data yet, and a letter gives them \
+            "Retract writes to the next brokers on the list. It does not send the emails. \
+             Some companies possibly do not have your data yet, and an email gives them \
              your name and email address.",
         )
         .build();
@@ -127,9 +130,9 @@ impl Page {
         match result {
             Ok(0) => self
                 .context
-                .toast("There are no more brokers to write to by email"),
-            Ok(1) => self.context.toast("1 new letter"),
-            Ok(count) => self.context.toast(&format!("{count} new letters")),
+                .toast("There are no more brokers with an email address"),
+            Ok(1) => self.context.toast("1 new email"),
+            Ok(count) => self.context.toast(&format!("{count} new emails")),
             Err(error) => return self.context.show_error(&error),
         }
         self.refresh().await;
@@ -157,8 +160,8 @@ impl Page {
 
         self.waiting.set_visible(!letters.is_empty());
         self.waiting.set_description(Some(&match letters.len() {
-            1 => "1 letter".to_string(),
-            count => format!("{count} letters"),
+            1 => "1 email".to_string(),
+            count => format!("{count} emails"),
         }));
         self.list.remove_all();
         for letter in letters {

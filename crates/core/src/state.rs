@@ -215,7 +215,7 @@ pub(crate) fn undo_sent(state: &mut Value, reference: &str) -> Result<()> {
     let record: RequestRecord = serde_json::from_value(request.clone())?;
     if !record.can_undo() {
         return Err(Error::Refused(
-            "Retract cannot undo this. The broker answered, or there is a later mail.".into(),
+            "Retract cannot undo this. The broker answered, or there is a later email.".into(),
         ));
     }
     request["state"] = "draft".into();

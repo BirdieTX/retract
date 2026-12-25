@@ -29,7 +29,7 @@ pub fn page(context: &Context, saved: Details) -> adw::PreferencesPage {
 
     let about_you = adw::PreferencesGroup::builder()
         .title("About you")
-        .description("Each letter contains these details, so that a broker can find you.")
+        .description("Each email contains these details, so that a broker can find you.")
         .build();
     about_you.add(&form.name);
     about_you.add(&form.email);
@@ -37,7 +37,7 @@ pub fn page(context: &Context, saved: Details) -> adw::PreferencesPage {
 
     let location = adw::PreferencesGroup::builder()
         .title("Location (optional)")
-        .description("If you enter these, each letter contains them too.")
+        .description("If you enter these, each email contains them too.")
         .build();
     location.add(&form.city);
     location.add(&form.region);
@@ -99,7 +99,7 @@ impl Form {
         let names: Vec<&str> = PLACES.iter().map(|(_, name)| *name).collect();
         let place = adw::ComboRow::builder()
             .title("Where you live")
-            .subtitle("This selects the law that your letters use")
+            .subtitle("This selects the law that your emails use")
             .model(&gtk::StringList::new(&names))
             // The search needs to know which text belongs to each item.
             .expression(gtk::PropertyExpression::new(
