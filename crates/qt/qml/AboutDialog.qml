@@ -1,0 +1,53 @@
+// The "About" dialog.
+
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+
+import io.github.birdietx.Retract
+
+Dialog {
+    id: dialog
+    required property Controller controller
+
+    title: "About Retract"
+    anchors.centerIn: parent
+    width: Math.min(560, parent.width - 40)
+    height: Math.min(560, parent.height - 40)
+    modal: true
+    standardButtons: Dialog.Close
+
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: 12
+
+        Label {
+            text: "Retract " + Qt.application.version
+            font.bold: true
+            font.pointSize: Qt.application.font.pointSize * 1.4
+        }
+        Label {
+            Layout.fillWidth: true
+            text: "Take your personal data back from data brokers.\nBy BirdieTX. Apache License 2.0."
+            wrapMode: Text.Wrap
+        }
+        // The authors of the back end require that we show their license.
+        Label {
+            Layout.fillWidth: true
+            text: "Retract contains f*ck_data_brokers " + dialog.controller.backendVersion + ":"
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+        }
+        ScrollView {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            TextArea {
+                readOnly: true
+                textFormat: TextEdit.PlainText
+                wrapMode: TextEdit.Wrap
+                selectByMouse: true
+                text: dialog.controller.backendLicense
+            }
+        }
+    }
+}

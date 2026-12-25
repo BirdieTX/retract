@@ -1,0 +1,182 @@
+//! Changes the data from `retract-core` to JSON text.
+//!
+//! QML cannot read a Rust struct. It has `JSON.parse`, so one text for each list
+//! is the simplest way to give it the data. The words that the user sees are
+//! here or in the QML files, not in `retract-core`.
+
+use retract_core::places::PLACES;
+use retract_core::{Complaint, Details, Letter, Request, SearchResult};
+use serde_json::{Value, json};
+
+pub fn places() -> Value {
+    PLACES
+        .iter()
+        .map(|(code, name)| json!({ "code": code, "name": name }))
+        .collect()
+}
+
+pub fn details(details: &Details) -> Value {
+    json!({
+        "name": details.name,
+        "email": details.email,
+        "place": details.place,
+        "city": details.city,
+        "region": details.region,
+        "country": details.country,
+    })
+}
+
+pub fn brokers(found: &SearchResult) -> Value {
+    let rows: Value = found
+        .brokers
+        .iter()
+        .map(|broker| {
+            let contact = if broker.email.is_empty() {
+                "No email address in the list"
+            } else {
+                &broker.email
+            };
+            let registry = if broker.registered {
+                "\nOn a government registry"
+            } else {
+                ""
+            };
+            json!({ "title": broker.name, "subtitle": format!("{contact}{registry}") })
+        })
+        .collect();
+    json!({ "count": count_text(found), "rows": rows })
+}
+
+fn count_text(found: &SearchResult) -> String {
+    let shown = found.brokers.len();
+    match found.matching {
+        0 => "No broker has this text in its name.".to_string(),
+        1 => "1 broker".to_string(),
+        all if all > shown => {
+            format!("The first {shown} of {all} brokers. Type a name to find others.")
+        }
+        all => format!("{all} brokers"),
+    }
+}
+
+pub fn letters(letters: &[Letter]) -> Value {
+    letters
+        .iter()
+        .map(|letter| {
+            json!({
+                "mark": letter.mark(),
+                "title": letter.broker,
+                "subtitle": format!("{} to {}", letter.kind(), letter.to),
+                "to": letter.to,
+                "subject": letter.subject,
+                "body": letter.body,
+            })
+        })
+        .collect()
+}
+
+/// `now` is in seconds since 1970.
+pub fn requests(requests: &[Request], now: i64) -> Value {
+    requests
+        .iter()
+        .map(|request| {
+            let history: Value = request
+                .history
+                .iter()
+                .map(|line| {
+                    // Each line is a date, two spaces, and a text.
+                    let (date, text) = line.split_once("  ").unwrap_or(("", line));
+                    json!({ "date": date, "text": text })
+                })
+                .collect();
+            json!({
+                "reference": request.reference,
+                "title": request.broker,
+                "status": request.state_text(),
+                "sentAt": request.sent_at,
+                // 0 means that the broker has no deadline now.
+                "dueAt": if request.is_waiting() { request.due_at } else { 0 },
+                "late": request.is_late(now),
+                "theirReference": request.their_reference,
+                "subject": request.subject,
+                "body": request.body,
+                "history": history,
+                "canUndo": request.can_undo,
+            })
+        })
+        .collect()
+}
+
+pub fn complaints(complaints: &[Complaint]) -> Value {
+    complaints
+        .iter()
+        .map(|complaint| {
+            json!({
+                "title": complaint.broker,
+                "subtitle": format!(
+                    "The broker {}. You can report it to {}.\n{}",
+                    complaint.why, complaint.regulator, complaint.how
+                ),
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use retract_core::Broker;
+
+    use super::*;
+
+    #[test]
+    fn says_when_the_list_is_not_complete() {
+        let broker = Broker {
+            name: "Dun & <Bradstreet>".into(),
+            email: String::new(),
+            website: String::new(),
+            registered: true,
+        };
+        let found = SearchResult {
+            matching: 812,
+            brokers: vec![broker; 50],
+        };
+        let view = brokers(&found);
+        assert!(
+            view["count"]
+                .as_str()
+                .unwrap()
+                .starts_with("The first 50 of 812")
+        );
+        assert_eq!(view["rows"][0]["title"], "Dun & <Bradstreet>");
+        assert_eq!(
+            view["rows"][0]["subtitle"],
+            "No email address in the list\nOn a government registry"
+        );
+    }
+
+    #[test]
+    fn a_finished_request_has_no_deadline() {
+        let mut request = Request {
+            reference: "req-1".into(),
+            broker: "Example".into(),
+            state: "sent".into(),
+            sent_at: 10,
+            due_at: 20,
+            their_reference: String::new(),
+            subject: String::new(),
+            body: String::new(),
+            history: vec!["2026-12-24  Letter written.".into()],
+            answer_waits: false,
+            can_undo: true,
+        };
+        let view = requests(&[request.clone()], 30);
+        assert_eq!(view[0]["dueAt"], 20);
+        assert_eq!(view[0]["late"], true);
+        assert_eq!(view[0]["history"][0]["text"], "Letter written.");
+
+        request.state = "done".into();
+        let view = requests(&[request], 30);
+        assert_eq!(view[0]["dueAt"], 0);
+        assert_eq!(view[0]["late"], false);
+    }
+}

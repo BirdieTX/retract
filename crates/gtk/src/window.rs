@@ -3,7 +3,7 @@
 
 use adw::prelude::*;
 use gtk::{gio, glib};
-use retract_core::{Backend, Details, Error, Mode, Result, Status};
+use retract_core::{Backend, Details, Error, Mode, Result, Status, bundle};
 
 use crate::context::Context;
 use crate::{brokers, details, letters, sent};
@@ -139,6 +139,7 @@ fn show_pages(window: &adw::ApplicationWindow, start: Start) {
         .policy(adw::ViewSwitcherPolicy::Wide)
         .build();
     let header = adw::HeaderBar::builder().title_widget(&switcher).build();
+    header.pack_start(&about_button());
     let banner = adw::Banner::builder()
         .title("Test mode: separate data, and emails go only to you")
         .revealed(true)
@@ -150,4 +151,30 @@ fn show_pages(window: &adw::ApplicationWindow, start: Start) {
     view.add_top_bar(&banner);
     view.set_content(Some(&toasts));
     window.set_content(Some(&view));
+}
+
+fn about_button() -> gtk::Button {
+    let button = gtk::Button::builder()
+        .icon_name("help-about-symbolic")
+        .tooltip_text("About Retract")
+        .build();
+    button.connect_clicked(|button| {
+        let about = adw::AboutDialog::builder()
+            .application_name("Retract")
+            .version(env!("CARGO_PKG_VERSION"))
+            .developer_name("BirdieTX")
+            .comments("Take your personal data back from data brokers.")
+            .website(env!("CARGO_PKG_REPOSITORY"))
+            .license_type(gtk::License::Apache20)
+            .build();
+        // The authors of the back end require that we show their license.
+        about.add_legal_section(
+            &format!("f*ck_data_brokers {}", bundle::version()),
+            None,
+            gtk::License::Custom,
+            Some(&glib::markup_escape_text(&bundle::license())),
+        );
+        about.present(Some(button));
+    });
+    button
 }

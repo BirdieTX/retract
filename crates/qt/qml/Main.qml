@@ -1,0 +1,173 @@
+// The window. It shows one of three views: "starting", "error" or the pages.
+
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+
+import io.github.birdietx.Retract
+
+ApplicationWindow {
+    id: window
+    title: "Retract"
+    width: 760
+    height: 700
+    minimumWidth: 480
+    minimumHeight: 420
+    visible: true
+
+    // The object from src/controller.rs. Each page gets it as `controller`.
+    Controller {
+        id: app
+        onMessage: (text, removed) => messageBar.show(text, removed)
+        onMailLinkReady: (link) => emailDialog.openLink(link)
+        onReplyRead: (ok, text) => {
+            if (ok)
+                requestDialog.close()
+            replyDialog.title = ok ? "What the reply means" : "Cannot read the reply"
+            replyDialog.message = text
+            replyDialog.open()
+        }
+        onPhaseChanged: {
+            // A dialog must not stay on top of the error view.
+            if (phase !== "ready") {
+                emailDialog.close()
+                requestDialog.close()
+            }
+        }
+    }
+
+    Component.onCompleted: app.start()
+
+    BusyIndicator {
+        anchors.centerIn: parent
+        running: app.phase === "starting"
+    }
+
+    Hint {
+        anchors.centerIn: parent
+        visible: app.phase === "error"
+        title: "Retract cannot continue"
+        text: app.errorText
+        buttonText: "Try again"
+        onClicked: app.start()
+    }
+
+    ColumnLayout {
+        anchors.fill: parent
+        visible: app.phase === "ready"
+        spacing: 0
+
+        RowLayout {
+            spacing: 0
+            TabBar {
+                id: tabs
+                Layout.fillWidth: true
+                TabButton { text: "Your details" }
+                TabButton { text: "Brokers" }
+                TabButton { text: "Emails" }
+                TabButton { text: "Sent" }
+            }
+            ToolButton {
+                text: "About"
+                onClicked: aboutDialog.open()
+            }
+        }
+        Label {
+            Layout.fillWidth: true
+            horizontalAlignment: Text.AlignHCenter
+            padding: 6
+            text: "Test mode: separate data, and emails go only to you"
+            wrapMode: Text.Wrap
+            // These colors come from the color scheme of the desktop.
+            color: palette.highlightedText
+            background: Rectangle { color: palette.highlight }
+        }
+        StackLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            currentIndex: tabs.currentIndex
+
+            DetailsPage { controller: app }
+            BrokersPage { controller: app }
+            EmailsPage {
+                controller: app
+                onOpened: (letter) => emailDialog.show(letter)
+            }
+            SentPage {
+                controller: app
+                onOpened: (request, isRemoved) => requestDialog.show(request, isRemoved)
+            }
+        }
+    }
+
+    // A message at the bottom of the window. It closes by itself.
+    footer: ToolBar {
+        id: messageBar
+        visible: false
+        property string removed: ""
+
+        function show(text, removedReference) {
+            messageText.text = text
+            removed = removedReference
+            visible = true
+            // Give the user more time if there is an "Undo" button.
+            messageTimer.interval = removed === "" ? 5000 : 10000
+            messageTimer.restart()
+        }
+
+        Timer {
+            id: messageTimer
+            onTriggered: messageBar.visible = false
+        }
+        RowLayout {
+            anchors.fill: parent
+            Label {
+                id: messageText
+                Layout.fillWidth: true
+                Layout.margins: 8
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+            }
+            Button {
+                text: "Undo"
+                visible: messageBar.removed !== ""
+                onClicked: {
+                    messageBar.visible = false
+                    app.restoreRequest(messageBar.removed)
+                }
+            }
+            ToolButton {
+                text: "Close"
+                onClicked: messageBar.visible = false
+            }
+        }
+    }
+
+    EmailDialog {
+        id: emailDialog
+        controller: app
+    }
+    RequestDialog {
+        id: requestDialog
+        controller: app
+    }
+    AboutDialog {
+        id: aboutDialog
+        controller: app
+    }
+    Dialog {
+        id: replyDialog
+        property alias message: replyText.text
+        anchors.centerIn: parent
+        width: 440
+        modal: true
+        standardButtons: Dialog.Close
+        Label {
+            id: replyText
+            // Not "anchors.fill": the height of the dialog comes from this text.
+            width: replyDialog.availableWidth
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+        }
+    }
+}

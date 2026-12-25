@@ -1,0 +1,22 @@
+[package]
+name = "retract-qt"
+description = "Qt (QML) frontend for Retract"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "retract-qt"
+path = "src/main.rs"
+
+[dependencies]
+retract-core.workspace = true
+serde_json.workspace = true
+cxx = "1.0"
+cxx-qt = "0.10"
+cxx-qt-lib = { version = "0.10", features = ["qt_gui", "qt_qml", "qt_quickcontrols"] }
+
+[build-dependencies]
+cxx-qt-build = "0.10"

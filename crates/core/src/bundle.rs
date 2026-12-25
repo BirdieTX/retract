@@ -22,6 +22,20 @@ pub fn version() -> &'static str {
     include_str!("../bundled/VERSION").trim()
 }
 
+/// The license of the back end. Its authors require that we give this text to
+/// each user, so the "About" window shows it.
+pub fn license() -> String {
+    let mut text = String::new();
+    let name = format!("fuck_data_brokers-{}.dist-info/licenses/LICENSE", version());
+    let mut archive = ZipArchive::new(Cursor::new(ARCHIVE)).expect("the archive is correct");
+    archive
+        .by_name(&name)
+        .expect("a test makes sure that the license is there")
+        .read_to_string(&mut text)
+        .expect("the license is text");
+    text
+}
+
 /// Makes sure that the back end is in `parent`, and gives its folder.
 ///
 /// Each version has its own folder, so files of two versions never mix.
@@ -121,8 +135,6 @@ mod tests {
     /// license must be there too, because we give the back end to other people.
     #[test]
     fn has_the_correct_version_and_the_license() {
-        let archive = ZipArchive::new(Cursor::new(ARCHIVE)).unwrap();
-        let license = format!("fuck_data_brokers-{}.dist-info/licenses/LICENSE", version());
-        assert!(archive.index_for_name(&license).is_some());
+        assert!(license().starts_with("MIT License"));
     }
 }
