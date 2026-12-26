@@ -67,7 +67,7 @@ or
 ```
 sudo dnf in retract-qt
 ```
-Install one or the other, installing both is redundant. Bother applications run the same tools on the backend.
+Install one or the other, installing both is redundant. Both applications run the same tools on the backend.
 
 ## How to start
 
